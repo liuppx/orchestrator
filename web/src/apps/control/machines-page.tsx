@@ -1,0 +1,210 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronRight, History, RefreshCw, Server } from 'lucide-react'
+
+import { Badge } from '../../components/ui/badge'
+import { Button } from '../../components/ui/button'
+import { Input } from '../../components/ui/input'
+import { isActive, useMachineOperations, useMachines } from '../../platform/agents/machines'
+import type { Machine, MachineEvent, MachineOperation, Workload } from '../../platform/agents/machines'
+import { usePlatformSession } from '../../platform/auth/queries'
+import { scheduleLabel } from '../../platform/core/schedule'
+import './machines.css'
+
+const operationNames = {
+  inspect_instance: '健康检查', start_instance: '启动', stop_instance: '停止', restart_instance: '重启',
+  deploy_instance: '部署', run_instance_once: '立即运行', schedule: '定时执行',
+}
+const connection: Record<string, string> = { online: '在线', offline: '离线', pending: '待连接' }
+const resultNames: Record<string, string> = {
+  pending: '等待接收', queued: '排队中', running: '执行中', succeeded: '成功', failed: '失败',
+  rejected: '已拒绝', unknown: '结果未知', expired: '已过期', cancelled: '已取消', superseded: '已替代',
+}
+const time = new Intl.DateTimeFormat('zh-CN', {
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+})
+
+function actionName(action: MachineEvent['operation'], item?: Workload) {
+  if (item?.workload_type === 'task' && action === 'start_instance') return '启用计划'
+  if (item?.workload_type === 'task' && action === 'stop_instance') return '暂停计划'
+  return operationNames[action] ?? action
+}
+
+function observed(item: Workload) {
+  if (item.observed_state === 'not_installed') return '未安装'
+  if (item.observed_state === 'degraded') return '待检查'
+  if (item.workload_type === 'task') {
+    if (!item.schedule) return '手动'
+    return item.observed_state === 'running' ? '已启用' : '已暂停'
+  }
+  if (item.observed_state === 'running') return '端口可达'
+  if (item.observed_state === 'stopped') return '端口未通'
+  return '未探测'
+}
+
+function ActivityResult({ event }: { event: MachineEvent }) {
+  const variant = event.status === 'succeeded' ? 'success' : isActive(event) ? 'muted' : 'danger'
+  return <Badge variant={variant}>{resultNames[event.status] ?? event.status}</Badge>
+}
+
+type Intent = { item: Workload; operation: MachineOperation; requestId: string }
+
+function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
+  machine: Machine; intent: Intent; cancel: () => void; confirm: () => void; disabled: boolean
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { operation, item } = intent
+  const label = actionName(operation, item)
+  const updated = machine.workloads.find((entry) => entry.instance_id === item.instance_id)
+  const changed = !updated?.capabilities.includes(operation) || item.runtime_version !== updated.runtime_version
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+  return (
+    <dialog className="machine-confirm" ref={dialog} onCancel={cancel} aria-labelledby="confirm-operation">
+      <h2 id="confirm-operation">确认{label}「{item.display_name}」？</h2>
+      <p>目标机器 <strong>{machine.id}</strong>　{machine.hostname}</p>
+      {item.runtime_version && <p>当前版本 {item.runtime_version}</p>}
+      {operation === 'deploy_instance' && <p>将部署到 <strong>{item.deploy_version}</strong> 并执行健康检查。发布可能中断服务，请先确认回退方案。</p>}
+      {operation === 'run_instance_once' && <p>将立即执行一次本机脚本，已有计划保持不变。</p>}
+      {item.schedule && operation === 'start_instance' && <p>{scheduleLabel(item.schedule)}。请先停用原有的定时触发器，避免重复执行。</p>}
+      {item.workload_type === 'service' && ['stop_instance', 'restart_instance'].includes(operation) && <p>此操作会中断服务，请确认当前处于维护窗口。</p>}
+      {(disabled || changed) && <p role="alert">机器状态或清单已变化，请取消并刷新。</p>}
+      <div>
+        <Button variant="outline" onClick={cancel}>取消</Button>
+        <Button onClick={confirm} disabled={disabled || changed}>确认{label}</Button>
+      </div>
+    </dialog>
+  )
+}
+
+function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: string | null; stale: boolean }) {
+  const { history, dispatch } = useMachineOperations(wallet, machine.id)
+  const [intent, setIntent] = useState<Intent | null>(null)
+  const events = history.data ?? []
+  const busy = events.find(isActive)
+  const disabled = stale || machine.status !== 'online' || !!busy || dispatch.isPending || !history.isSuccess
+  const details = [machine.operating_system, machine.architecture, machine.cpu_count && machine.cpu_count + ' 核',
+    machine.hub_version && 'Hub ' + machine.hub_version].filter(Boolean).join(' · ')
+  function confirm() {
+    if (!intent || disabled) return
+    dispatch.mutate({ operation: intent.operation, target_instance_id: intent.item.instance_id, request_id: intent.requestId })
+    setIntent(null)
+  }
+  return (
+    <div className="machine-detail">
+      <section className="surface-section">
+        <div className="machine-title">
+          <div><h2>{machine.id}</h2><p>{[machine.hostname, details].filter(Boolean).join(' · ')}</p></div>
+          <div><Badge variant={machine.status === 'online' ? 'success' : 'muted'}>{connection[machine.status]}</Badge>
+            <p>{machine.last_seen_at ? '最近联系 ' + time.format(new Date(machine.last_seen_at)) : '等待首次心跳'}</p>
+          </div>
+        </div>
+        {machine.status !== 'online' && <div className="machine-warning">机器尚未连接，当前仅显示上次上报的状态，操作已暂停。</div>}
+        {busy && <div className="machine-notice" role="status">{actionName(busy.operation, machine.workloads.find((item) => item.instance_id === busy.instance_id))} · {resultNames[busy.status]}，完成后自动更新。</div>}
+        {dispatch.isPending && <div role="status" className="machine-notice">正在提交操作…</div>}
+        {dispatch.error && <div role="alert" className="inline-error">
+          {dispatch.error.message}。操作结果需要核实时，请先更新执行记录。
+          <Button variant="outline" size="sm" onClick={async () => {
+            const result = await history.refetch()
+            if (!result.isError) dispatch.reset()
+          }}>核对执行记录</Button>
+        </div>}
+        {!machine.operations_enabled && <div className="empty-state">请在这台机器上启动运维适配器并等待心跳。</div>}
+        {machine.operations_enabled && !machine.workloads.length && <div className="empty-state">已连接。请在本机清单中登记服务或任务，重启 Machine Hub 后刷新。</div>}
+        {(['service', 'task'] as const).map((kind) => {
+          const rows = machine.workloads.filter((item) => item.workload_type === kind)
+          if (!rows.length) return null
+          return <div key={kind}>
+            <h3 className="machine-group">{kind === 'service' ? '服务' : '任务'} <span>{rows.length}</span></h3>
+            {rows.map((item) => {
+              const last = events.find((event) => event.instance_id === item.instance_id)
+              const detail = kind === 'task' ? item.schedule ? scheduleLabel(item.schedule) : '仅手动触发'
+                : [item.runtime_version ?? '版本未上报', item.port && '端口 ' + item.port].filter(Boolean).join(' · ')
+              return <div className="machine-workload" key={item.instance_id}>
+                <div>
+                  <div className="machine-name">
+                    <strong>{item.display_name}</strong>
+                    <Badge variant={item.observed_state === 'running' ? 'success' : 'muted'}>{observed(item)}</Badge>
+                  </div>
+                  <p>{detail}</p>
+                  {item.deploy_version && item.deploy_version !== item.runtime_version && <p>待部署 {item.deploy_version}</p>}
+                  {last && <p className={!isActive(last) && last.status !== 'succeeded' ? 'machine-failure' : ''}>{actionName(last.operation, item)} · {resultNames[last.status]}　{time.format(new Date(last.at))}</p>}
+                </div>
+                <div className="machine-actions">
+                  {!item.capabilities.length && <span>只读</span>}
+                  {item.capabilities.map((action) =>
+                    <Button key={action} size="sm" disabled={disabled}
+                      variant={action === 'deploy_instance' ? 'default' : 'outline'}
+                      onClick={() => setIntent({ item, operation: action, requestId: crypto.randomUUID() })}>
+                      {actionName(action, item)}
+                    </Button>)}
+                </div>
+              </div>
+            })}
+          </div>
+        })}
+      </section>
+      <section className="surface-section">
+        <div className="section-heading"><h2><History className="mr-2 inline h-4 w-4" />执行记录</h2>
+          <Button variant="ghost" size="sm" onClick={() => void history.refetch()} disabled={history.isFetching}>更新记录</Button>
+        </div>
+        {history.error ? <div className="inline-error" role="alert">无法获取执行记录，操作已暂停。请稍后重试。</div>
+          : !events.length && <div className="empty-state">{history.isLoading ? '正在读取…' : '尚无操作。手动操作和定时执行结果会显示在这里。'}</div>}
+        {events.map((event) => {
+          const item = machine.workloads.find((entry) => entry.instance_id === event.instance_id)
+          return <div className="machine-event" key={event.id}>
+            <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
+            <div><strong>{item?.display_name ?? event.instance_id}</strong> · {actionName(event.operation, item)}
+              {(event.error_code || event.exit_code != null) && <p>{[event.error_code, event.exit_code != null && '退出码 ' + event.exit_code].filter(Boolean).join(' · ')}</p>}
+            </div>
+            <ActivityResult event={event} />
+          </div>
+        })}
+      </section>
+      {intent && <ConfirmAction machine={machine} intent={intent} cancel={() => setIntent(null)} confirm={confirm} disabled={disabled} />}
+    </div>
+  )
+}
+
+export function MachinesPage() {
+  const { session } = usePlatformSession()
+  const query = useMachines(session.walletId)
+  const [selectedId, setSelectedId] = useState('')
+  const [search, setSearch] = useState('')
+  const machines = query.data ?? []
+  const filtered = machines.filter((m) => [m.id, m.hostname, ...m.workloads.map((item) => item.display_name)]
+    .some((value) => value?.toLowerCase().includes(search.toLowerCase().trim())))
+  const current = filtered.find((item) => item.id === selectedId) ?? filtered[0]
+  return (
+    <div className="control-page machines">
+      <header className="page-heading">
+        <div><h1>机器运维</h1><p>选择目标机器，检查服务、部署版本或运行任务。</p></div>
+        <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>
+          <RefreshCw className={query.isFetching ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />刷新机器
+        </Button>
+      </header>
+      {query.error && <div role="alert" className="inline-error">无法更新机器信息，已暂停操作。{query.error.message}</div>}
+      {query.isLoading && <div className="surface-section empty-state">正在读取机器清单…</div>}
+      {query.isSuccess && !machines.length &&
+        <div className="surface-section empty-state"><Server /><div>
+          <strong>当前钱包暂无已授权的机器</strong>
+          <span>请管理员为机器签发凭证，并在控制面配置 HUB_MACHINE_OPERATORS 绑定当前钱包。</span>
+        </div></div>}
+      {!!machines.length && <div className="machine-layout">
+        <aside className="surface-section machine-list" aria-label="机器列表">
+          <div className="section-heading"><h2>机器</h2><span>{machines.filter((m) => m.status === 'online').length} / {machines.length} 在线</span></div>
+          <div className="machine-search"><Input aria-label="查找机器、服务或任务" placeholder="查找机器、服务或任务" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+          {filtered.map((m) => <button key={m.id} aria-pressed={current?.id === m.id} onClick={() => setSelectedId(m.id)}>
+            <Server className="h-4 w-4" />
+            <div><strong>{m.id}</strong><p>{connection[m.status]} · {m.workloads.filter((item) => item.workload_type === 'service').length} 个服务 · {m.workloads.filter((item) => item.workload_type === 'task').length} 个任务</p></div>
+            <ChevronRight className="h-4 w-4" />
+          </button>)}
+          {!current && <div className="empty-state">没有匹配的机器</div>}
+        </aside>
+        {current && <MachineDetail key={current.id} machine={current} wallet={session.walletId} stale={query.isError} />}
+      </div>}
+    </div>
+  )
+}

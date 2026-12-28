@@ -9,7 +9,10 @@ for command_name in npm uv; do command -v "$command_name" >/dev/null 2>&1 || pac
 (cd "$PACKAGE_ROOT_DIR/backend" && uv sync --locked --no-dev)
 [[ -f "$PACKAGE_ROOT_DIR/web/dist/index.html" ]] || package_fail 'web build output is missing'
 package_make_root orchestrator-service
-for directory in backend agents; do [[ ! -d "$PACKAGE_ROOT_DIR/$directory" ]] || cp -R "$PACKAGE_ROOT_DIR/$directory" "$PACKAGE_DIR/$directory"; done
+# Export tracked sources only. A clean checkout can still contain an ignored
+# backend/.env, local machine credentials, schedules or agent workspaces.
+git -C "$PACKAGE_ROOT_DIR" archive "$PACKAGE_COMMIT" backend agents | tar -xf - -C "$PACKAGE_DIR"
+cp -R "$PACKAGE_ROOT_DIR/backend/.venv" "$PACKAGE_DIR/backend/.venv"
 if [[ -d "$PACKAGE_DIR/agents" ]]; then
   find "$PACKAGE_DIR/agents" -type d \( -name .venv -o -name node_modules -o -name __pycache__ \) -prune -exec rm -rf {} +
 fi

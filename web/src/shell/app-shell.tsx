@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { AppWindow, Boxes, CandlestickChart, Check, ChevronDown, Copy, LayoutDashboard, LogOut, MessageSquareMore, UserRound } from 'lucide-react'
+import { AppWindow, Boxes, CandlestickChart, Check, ChevronDown, Copy, LayoutDashboard, LogOut, MessageSquareMore, Server, UserRound } from 'lucide-react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { logout } from '../platform/auth/mutations'
@@ -10,6 +10,7 @@ import { queryClient } from '../platform/query/query-client'
 
 const navItems = [
   { to: '/overview', label: '运行概览', icon: LayoutDashboard, group: '控制面' },
+  { to: '/machines', label: '机器运维', icon: Server, group: '控制面' },
   { to: '/runtime', label: '运行时实例', icon: Boxes, group: '控制面' },
   { to: '/agents', label: '应用工作台', icon: AppWindow, group: '应用' },
   { to: '/agents/trader', label: '交易员', icon: CandlestickChart, group: '应用' },

@@ -261,6 +261,7 @@ class HubProtocolContractTest(unittest.TestCase):
             [
                 "create_instance",
                 "inspect_instance",
+                "deploy_instance",
                 "start_instance",
                 "stop_instance",
                 "restart_instance",

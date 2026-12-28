@@ -14,6 +14,7 @@ Capability = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-
 ResourceName = Annotated[str, Field(min_length=1, max_length=64)]
 ResourceText = Annotated[str, Field(max_length=128)]
 ResourceValue = ResourceText | int | float | bool | None
+OPERATIONS_RUNTIME = "yeying-operations"
 
 
 class HubProtocolModel(BaseModel):
@@ -37,6 +38,7 @@ class RuntimeObservedState(StrEnum):
 class HubCommandOperation(StrEnum):
     CREATE_INSTANCE = "create_instance"
     INSPECT_INSTANCE = "inspect_instance"
+    DEPLOY_INSTANCE = "deploy_instance"
     START_INSTANCE = "start_instance"
     STOP_INSTANCE = "stop_instance"
     RESTART_INSTANCE = "restart_instance"
@@ -139,6 +141,8 @@ class HubRuntimeInstanceV1(HubProtocolModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     process_id: int | None = Field(default=None, ge=1)
     runtime_version: str | None = Field(default=None, max_length=128)
+    # Only a machine-local release plan may nominate a version. Omit on older adapters.
+    deploy_version: str | None = Field(default=None, max_length=128, exclude_if=lambda value: value is None)
     observed_state: RuntimeObservedState
     capabilities: list[Capability] = Field(default_factory=list, max_length=64)
     observed_at: AwareDatetime
@@ -447,6 +451,8 @@ def validate_command_payloads(
     operation_payload: object | None,
 ) -> None:
     """Shared payload rules for issued and polled commands."""
+    if operation == HubCommandOperation.DEPLOY_INSTANCE and runtime_type != OPERATIONS_RUNTIME:
+        raise ValueError("deploy_instance requires the operations adapter")
     if (operation == HubCommandOperation.CREATE_INSTANCE) != (create_payload is not None):
         raise ValueError("create_payload must be present only for create_instance commands")
     if (operation in _OPERATIONS_REQUIRING_PAYLOAD) != (operation_payload is not None):

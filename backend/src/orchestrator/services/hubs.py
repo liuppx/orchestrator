@@ -9,6 +9,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from orchestrator.protocols.hub_v1 import (
+    OPERATIONS_RUNTIME,
     HubCommandEventV1,
     HubCommandIssueRequestV1,
     HubCommandLeaseV1,
@@ -276,7 +277,8 @@ class MachineHubService:
                     hub.inventory_json = payload
                 for instance in snapshot.instances:
                     catalog_instance = session.get(AgentInstance, instance.instance_id, with_for_update=True)
-                    if catalog_instance is None or catalog_instance.runtime_type != instance.runtime_type:
+                    if (catalog_instance is None or catalog_instance.node_id != hub_id
+                            or catalog_instance.runtime_type != instance.runtime_type):
                         continue
                     catalog_instance.name = instance.display_name or catalog_instance.name
                     catalog_instance.kind = instance.workload_type or catalog_instance.kind
@@ -309,6 +311,7 @@ class MachineHubService:
         request: HubCommandIssueRequestV1,
         actor: str = "hub-admin-token",
         catalog_owner_id: str | None = None,
+        machine_offline_after: int | None = None,
     ) -> HubCommandReceiptV1:
         now = datetime.now(UTC)
         expires_at = _utc(request.expires_at)
@@ -318,6 +321,9 @@ class MachineHubService:
         requested_payload = request.create_payload or request.operation_payload
         try:
             with self.sessions.begin() as session:
+                hub = session.get(MachineHub, hub_id, with_for_update=True)
+                if hub is None:
+                    raise HubNotFoundError("Hub not found")
                 existing = session.scalar(
                     select(MachineHubCommand)
                     .where(
@@ -337,6 +343,14 @@ class MachineHubService:
                         and (existing.payload_json or {})
                         == (requested_payload.model_dump(mode="json") if requested_payload else {})
                     )
+                    # For a console operation the server generates revisions, run IDs and
+                    # timestamps. The caller supplies only a wallet-scoped key, target and action.
+                    if machine_offline_after is not None and request.runtime_type == OPERATIONS_RUNTIME:
+                        same_request = (
+                            existing.runtime_type == OPERATIONS_RUNTIME
+                            and existing.target_instance_id == request.target_instance_id
+                            and existing.operation == request.operation.value
+                        )
                     if not same_request:
                         raise HubConflictError("command idempotency key was reused with a different request")
                     return HubCommandReceiptV1(
@@ -346,9 +360,19 @@ class MachineHubService:
                         issued_at=_utc(existing.issued_at),
                         expires_at=_utc(existing.expires_at),
                     )
-                hub = session.get(MachineHub, hub_id, with_for_update=True)
-                if hub is None:
-                    raise HubNotFoundError("Hub not found")
+                if request.runtime_type == OPERATIONS_RUNTIME:
+                    threshold = machine_offline_after or 90
+                    if (hub.status != "online" or not hub.last_seen_at
+                            or (now - _utc(hub.last_seen_at)).total_seconds() > threshold):
+                        raise HubUnavailableError("机器已离线，请等待重新连接")
+                    active = session.scalar(select(MachineHubCommand.id).where(
+                        MachineHubCommand.hub_id == hub_id,
+                        MachineHubCommand.runtime_type == OPERATIONS_RUNTIME,
+                        MachineHubCommand.expires_at > now,
+                        MachineHubCommand.status.in_(["pending", "running"]),
+                    ).limit(1))
+                    if active:
+                        raise HubConflictError("机器上已有操作等待执行或正在执行，请稍后重试")
                 adapters = (hub.metadata_json or {}).get("adapters", [])
                 adapter = next((item for item in adapters if item.get("runtime_type") == request.runtime_type), None)
                 if adapter is None:
@@ -455,7 +479,8 @@ class MachineHubService:
                             outdated.status = "superseded"
                             outdated.updated_at = now
                     catalog_instance = session.get(AgentInstance, request.target_instance_id, with_for_update=True)
-                    if catalog_instance is not None and catalog_instance.runtime_type == request.runtime_type:
+                    if (catalog_instance is not None and catalog_instance.node_id == hub_id
+                            and catalog_instance.runtime_type == request.runtime_type):
                         catalog_instance.desired_state = (
                             "running" if request.operation.value in {"start_instance", "restart_instance"} else "stopped"
                         )
@@ -574,25 +599,25 @@ class MachineHubService:
         except SQLAlchemyError as exc:
             raise RuntimeError("instance catalog storage is unavailable") from exc
 
-    def list_runtime_hubs(self, owner_id: str | None = None) -> list[dict[str, object]]:
+    def list_runtime_hubs(self, owner_id: str | None = None, *, managed_ids: tuple[str, ...] = (),
+                          offline_after: int = 90) -> list[dict[str, object]]:
         try:
             with self.sessions() as session:
                 hub_query = select(MachineHub).order_by(MachineHub.id.asc())
+                count_query = select(AgentInstance.node_id, func.count()).group_by(AgentInstance.node_id)
                 if owner_id is not None:
-                    hub_query = hub_query.join(AgentInstance, AgentInstance.node_id == MachineHub.id).where(
-                        AgentInstance.owner_id == owner_id
-                    ).distinct()
+                    owned = select(AgentInstance.node_id).where(AgentInstance.owner_id == owner_id)
+                    hub_query = hub_query.where(MachineHub.id.in_(owned) | MachineHub.id.in_(managed_ids))
+                    count_query = count_query.where(AgentInstance.owner_id == owner_id)
                 hubs = session.scalars(hub_query).all()
-                counts = {
-                    hub_id: count
-                    for hub_id, count in session.execute(
-                        select(AgentInstance.node_id, func.count()).group_by(AgentInstance.node_id)
-                    ).all()
-                }
+                counts = dict(session.execute(count_query).all())
+                cutoff = datetime.now(UTC) - timedelta(seconds=offline_after)
                 return [
                     {
                         "id": hub.id,
-                        "status": hub.status,
+                        "status": "offline" if hub.status == "online" and (
+                            not hub.last_seen_at or _utc(hub.last_seen_at) < cutoff
+                        ) else hub.status,
                         "last_seen_at": _utc(hub.last_seen_at).isoformat() if hub.last_seen_at else None,
                         "adapter_count": len((hub.metadata_json or {}).get("adapters", [])),
                         "instance_count": int(counts.get(hub.id, 0)),
@@ -856,6 +881,11 @@ class MachineHubService:
                 ).all()
                 active_instances: set[str] = set()
                 for row in rows:
+                    if (row.runtime_type == OPERATIONS_RUNTIME and row.status == "pending"
+                            and now - _utc(row.issued_at) > timedelta(seconds=60)):
+                        row.status = "expired"
+                        row.updated_at = now
+                        continue
                     if row.target_instance_id in active_instances:
                         continue
                     active_command_id = session.scalar(
@@ -941,6 +971,8 @@ class MachineHubService:
                     raise HubConflictError("Hub command lease is no longer active for this attempt")
                 command.lease_expires_at = now + timedelta(seconds=COMMAND_LEASE_SECONDS)
                 command.updated_at = now
+                if command.runtime_type == OPERATIONS_RUNTIME:
+                    hub.last_seen_at = now
                 renewed_until = command.lease_expires_at
         except HubServiceError:
             raise
@@ -1046,7 +1078,8 @@ class MachineHubService:
                                     command.target_instance_id,
                                     with_for_update=True,
                                 )
-                                if catalog_instance is not None:
+                                if (catalog_instance is not None and catalog_instance.node_id == hub_id
+                                        and catalog_instance.runtime_type == command.runtime_type):
                                     observed_state = event.observed_state.value if event.observed_state else None
                                     if observed_state:
                                         catalog_instance.observed_state = observed_state

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from orchestrator.config import Settings
+from orchestrator.protocols.hub_v1 import OPERATIONS_RUNTIME
 from orchestrator.models import RuntimeProviderListResponse, RuntimeProviderView
 from orchestrator.services.hubs import MachineHubService
 
@@ -26,6 +27,8 @@ def runtime_providers(settings: Settings) -> RuntimeProviderListResponse:
                 hub_id = str(hub["id"])
                 for adapter in hub_service.adapter_catalog(hub_id):
                     runtime_type = str(adapter["runtime_type"])
+                    if runtime_type == OPERATIONS_RUNTIME:
+                        continue
                     capabilities = list(adapter["capabilities"])  # type: ignore[arg-type]
                     known = adapters.get(runtime_type)
                     if known is None or len(capabilities) > len(known["capabilities"]):  # type: ignore[arg-type]

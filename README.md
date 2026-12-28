@@ -40,6 +40,7 @@ npm run dev
 
 - [Orchestrator 控制面说明](docs/orchestrator.md)
 - [生产部署与运维](docs/operations.md)
+- [首台机器和服务接入](docs/machine-operations.md)
 - [运行时数据规划](docs/runtime-data.md)
 - [配置说明](docs/configuration.md)
 - [仓库目录结构](docs/repository-layout.md)

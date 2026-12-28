@@ -462,6 +462,7 @@
       "enum": [
         "create_instance",
         "inspect_instance",
+        "deploy_instance",
         "start_instance",
         "stop_instance",
         "restart_instance",
@@ -1904,6 +1905,19 @@
           "maxItems": 64,
           "title": "Capabilities",
           "type": "array"
+        },
+        "deploy_version": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deploy Version"
         },
         "deployment_mode": {
           "anyOf": [

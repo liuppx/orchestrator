@@ -12,6 +12,7 @@ from orchestrator.config import Settings
 from .core import HubClient, HubClientConfig, load_hub_credential
 from .http import HttpHubTransport, HubTransportError
 from .openclaw_adapter import OpenClawAdapter
+from .operations import OperationsAdapter
 from .cli_adapter import ClaudeCodeAdapter, CodexAdapter
 from .simulated import SimulatedAdapter
 
@@ -59,15 +60,18 @@ def _check_openclaw(adapter: OpenClawAdapter) -> None:
         raise ValueError(f"OpenClaw instance catalog has an invalid shape: {config.state_file}")
 
 
-def _check_configuration(settings: Settings, *, openclaw: bool, simulate: bool, codex: bool = False, claude_code: bool = False) -> None:
+def _check_configuration(settings: Settings, *, openclaw: bool, simulate: bool, codex: bool = False,
+                         claude_code: bool = False, operations: Path | None = None) -> None:
     if not settings.hub_id:
         raise ValueError("HUB_ID is required")
     if not settings.hub_backend_url:
         raise ValueError("HUB_BACKEND_URL is required")
     if settings.resolved_hub_state_db == Path(":memory:"):
         raise ValueError("HUB_CLIENT_STATE_DB must be a persistent local file")
-    if not (openclaw or simulate or codex or claude_code):
-        raise ValueError("Select at least one adapter: --openclaw, --codex, --claude-code or --simulate")
+    if not (openclaw or simulate or codex or claude_code or operations):
+        raise ValueError("Select at least one adapter: --operations, --openclaw, --codex, --claude-code or --simulate")
+    if operations:
+        OperationsAdapter(operations, settings.resolved_hub_state_db)
 
     HubClientConfig.local(settings.hub_id, settings.hub_version, settings.resolved_hub_state_db)
     credential_file = settings.resolved_hub_credential_file
@@ -88,13 +92,14 @@ def _check_configuration(settings: Settings, *, openclaw: bool, simulate: bool, 
 
 def _selected_adapters(args: argparse.Namespace) -> str:
     names = (("openclaw", args.openclaw), ("codex", args.codex), ("claude-code", args.claude_code), ("simulate", args.simulate))
-    return ",".join(name for name, enabled in names if enabled)
+    return "operations" if args.operations else ",".join(name for name, enabled in names if enabled)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run a Machine Hub client")
     parser.add_argument("--once", action="store_true", help="run one synchronization cycle and exit")
     parser.add_argument("--check", action="store_true", help="validate local Hub configuration without contacting Backend")
+    parser.add_argument("--operations", type=Path, metavar="MANIFEST", help="manage approved local services and tasks")
     parser.add_argument("--simulate", action="store_true", help="attach the mock Runtime Adapter for protocol testing")
     parser.add_argument("--openclaw", action="store_true", help="manage OpenClaw instances on this machine")
     parser.add_argument("--codex", action="store_true", help="run scheduled Codex CLI tasks on this machine")
@@ -105,6 +110,8 @@ def main() -> None:
         help="copy OpenClaw instance metadata and local secrets from Backend storage to Hub-local storage",
     )
     args = parser.parse_args()
+    if args.operations and (args.openclaw or args.simulate or args.codex or args.claude_code or args.migrate_openclaw_state):
+        parser.error("run --operations as a dedicated Hub, without agent runtimes")
     settings = Settings()
     if args.migrate_openclaw_state:
         if args.check or args.simulate or args.openclaw or args.once:
@@ -121,7 +128,8 @@ def main() -> None:
         raise SystemExit("HUB_CLIENT_STATE_DB must be a persistent local file")
     if args.check:
         try:
-            _check_configuration(settings, openclaw=args.openclaw, simulate=args.simulate, codex=args.codex, claude_code=args.claude_code)
+            _check_configuration(settings, openclaw=args.openclaw, simulate=args.simulate, codex=args.codex,
+                                 claude_code=args.claude_code, operations=args.operations)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"Hub preflight failed: {exc}") from exc
         print(f"Hub preflight passed: hub={settings.hub_id} adapters={_selected_adapters(args)} credential=valid")
@@ -131,8 +139,8 @@ def main() -> None:
         raise SystemExit("HUB_ID is required")
     if not settings.hub_backend_url:
         raise SystemExit("HUB_BACKEND_URL is required")
-    if not (args.simulate or args.openclaw or args.codex or args.claude_code):
-        raise SystemExit("Select at least one adapter: --openclaw, --codex, --claude-code or --simulate")
+    if not (args.simulate or args.openclaw or args.codex or args.claude_code or args.operations):
+        raise SystemExit("Select at least one adapter: --operations, --openclaw, --codex, --claude-code or --simulate")
     config = HubClientConfig.local(settings.hub_id, settings.hub_version, settings.resolved_hub_state_db)
     client = HubClient(
         config,
@@ -143,6 +151,7 @@ def main() -> None:
             settings.hub_request_timeout_seconds,
         ),
         adapters=[
+            *([OperationsAdapter(args.operations, settings.resolved_hub_state_db)] if args.operations else []),
             *([OpenClawAdapter.from_settings(settings)] if args.openclaw else []),
             *([CodexAdapter.from_settings(settings)] if args.codex else []),
             *([ClaudeCodeAdapter.from_settings(settings)] if args.claude_code else []),

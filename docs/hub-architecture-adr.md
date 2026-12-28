@@ -97,7 +97,7 @@ Hub 凭证通过数据库管理，不复用旧 `HUB_RUNTIME_NODE_TOKENS`。管�
 ### 安全与权限
 
 - Hub 到 Backend 的通信使用 HTTPS 和每 Hub 独立凭证；提供 enrollment、撤销、轮换和最小权限设计。Hub 只能读取发给自己的命令并上报自己的机器数据。
-- v1 命令是有 schema 和权限检查的类型化实例操作：`create_instance`、`inspect_instance`、`start_instance`、`stop_instance`、`restart_instance`、`delete_instance`、`update_instance_model`、`get_instance_logs`、`diagnose_instance`、`pair_whatsapp`。创建和扩展操作只接受 OpenClaw 专用的类型化负载；命令模型不接受任意参数对象或 shell 字段。Runtime task execution 需要另行定义有审批语义的 typed payload，不作为任意 shell 后门。
+- v1 操作和负载受 [Hub 协议契约](protocols/hub-v1.schema.json)约束。`deploy_instance` 只适用于 `yeying-operations`，不携带路径、命令或目标版本参数。Hub 根据本机清单确定目标，inventory 中的 `deploy_version` 用于执行前确认。`run_instance_once` 只接受已定义任务的一次性触发信息。详见[机器运维](machine-operations.md)。
 - 命令负载不包含 Secret 明文。Backend 传递受授权的 Secret 引用，Hub 在本机受控存储中解析；日志、事件和错误响应必须过滤凭证及敏感参数。
 - 破坏性操作、工作目录范围、执行审批和 CLI 自身安全策略须由服务端授权策略与 Hub 本地策略共同约束；两端任一拒绝都不能执行。
 - 所有用户操作、命令投递、执行结果、权限拒绝和 Hub 注册/撤销均可关联审计主体与 trace ID。

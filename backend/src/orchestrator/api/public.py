@@ -19,6 +19,7 @@ from orchestrator.protocols.hub_v1 import (
     HubCliTaskCreatePayloadV1,
     HubCommandIssueRequestV1,
     HubCommandOperation,
+    HubCommandReceiptV1,
     HubInstanceScheduleV1,
     HubOpenClawCreatePayloadV1,
     HubOpenClawDiagnosePayloadV1,
@@ -72,7 +73,10 @@ from orchestrator.services import (
 from orchestrator.services.identity_auth import IdentityAuthService
 from orchestrator.services.openclaw import short_wallet
 from orchestrator.services.runtime_providers import runtime_providers
-from orchestrator.services.hubs import HubConflictError, HubNotFoundError, MachineHubService
+from orchestrator.services.hubs import HubConflictError, HubNotFoundError, HubUnavailableError, MachineHubService
+from orchestrator.services.operations import (
+    Activity, MachineAction, MachineView, machine_activity, machines, managed_machines,
+)
 
 router = APIRouter(prefix="/api/v1/public", tags=["public"])
 
@@ -360,7 +364,10 @@ async def public_runtime_hubs(request: Request) -> RuntimeHubListResponse:
     session = require_session(request)
     settings = Settings()
     require_hub_catalog(settings)
-    hubs = MachineHubService(settings.database_url).list_runtime_hubs(owner_id=session.wallet_id)
+    hubs = MachineHubService(settings.database_url).list_runtime_hubs(
+        owner_id=session.wallet_id, managed_ids=managed_machines(settings, session.wallet_id),
+        offline_after=settings.runtime_node_offline_after_seconds,
+    )
     items = [RuntimeHubView.model_validate(item) for item in hubs]
     return RuntimeHubListResponse(
         items=items,
@@ -369,6 +376,47 @@ async def public_runtime_hubs(request: Request) -> RuntimeHubListResponse:
         offline=sum(1 for item in items if item.status == "offline"),
         unknown=sum(1 for item in items if item.status not in {"online", "offline"}),
     )
+
+
+@router.get("/machines")
+def public_machines(request: Request) -> list[MachineView]:
+    session = require_session(request)
+    settings = Settings()
+    require_hub_catalog(settings)
+    return machines(settings, session.wallet_id)
+
+
+def require_operator(request: Request, hub_id: str) -> tuple[Settings, str]:
+    session = require_session(request)
+    settings = Settings()
+    if hub_id not in managed_machines(settings, session.wallet_id):
+        raise HTTPException(status_code=404, detail="机器不存在或未授权")
+    require_hub_catalog(settings)
+    return settings, session.wallet_id
+
+
+@router.get("/machines/{hub_id}/activity")
+def public_machine_activity(hub_id: str, request: Request) -> list[Activity]:
+    settings, _ = require_operator(request, hub_id)
+    return machine_activity(settings, hub_id)
+
+
+@router.post("/machines/{hub_id}/commands", status_code=202)
+def operate_machine(hub_id: str, payload: MachineAction, request: Request) -> HubCommandReceiptV1:
+    settings, wallet = require_operator(request, hub_id)
+    service = MachineHubService(settings.database_url)
+    try:
+        revision = service.next_desired_revision(hub_id, payload.target_instance_id)
+        return service.issue_command(
+            hub_id, payload.command(wallet, revision), actor=wallet,
+            machine_offline_after=settings.runtime_node_offline_after_seconds,
+        )
+    except HubNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="机器不存在或未授权") from exc
+    except (HubConflictError, HubUnavailableError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="暂时无法提交机器操作") from exc
 
 
 @router.post("/runtime/instances", response_model=RuntimeInstanceView)

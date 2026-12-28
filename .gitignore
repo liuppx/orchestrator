@@ -215,6 +215,8 @@ __marimo__/
 ops/reports/
 # Runtime state, per-instance data, credentials, and logs are never source files.
 runtime/
+backend/operations.toml
+*.sqlite3.schedules/
 ops/army/army.env
 
 output/

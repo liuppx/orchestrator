@@ -666,6 +666,7 @@ class OpenClawRuntimeService:
 
     def apply_workspace_template(self, raw: dict[str, Any], template: str) -> None:
         workspace = Path(str(raw["root_dir"])) / "workspace"
+        model_name = str(raw["model"])
         if template == TEMPLATE_ECOM_TOY:
             agents = """# 角色入口（跨境玩具卖家）
 
@@ -1037,25 +1038,28 @@ class OpenClawRuntimeService:
             provider["apiKey"] = self.cfg.router_api_key
         commands = [
             f"openclaw --profile {profile} config set --strict-json models.providers.router {shell_quote(json.dumps(provider, ensure_ascii=False))}",
-            f"openclaw --profile {profile} config set agents.defaults.model.primary {shell_quote(f'router/{raw['model']}')}",
+            f"openclaw --profile {profile} config set agents.defaults.model.primary {shell_quote('router/' + model_name)}",
             f"openclaw --profile {profile} config set agents.defaults.workspace {shell_quote(str(workspace))}",
             f"openclaw --profile {profile} config set gateway.mode {shell_quote('local')}",
             f"openclaw --profile {profile} config set gateway.port {int(raw['port'])}",
         ]
 
         if raw["kind"] == "whatsapp":
+            allow_from = shell_quote(json.dumps(["*"]))
+            groups = shell_quote(json.dumps({"*": {"requireMention": False}}, separators=(",", ":")))
+            mention_patterns = shell_quote(json.dumps([".*"]))
             commands.extend(
                 [
                     f"openclaw --profile {profile} plugins enable whatsapp || true",
                     f"openclaw --profile {profile} channels add --channel whatsapp --account default || true",
-                    f"openclaw --profile {profile} config set --strict-json channels.whatsapp.allowFrom {shell_quote('[\"*\"]')}",
+                    f"openclaw --profile {profile} config set --strict-json channels.whatsapp.allowFrom {allow_from}",
                     f"openclaw --profile {profile} config set channels.whatsapp.dmPolicy {shell_quote('open')}",
                     f"openclaw --profile {profile} config set channels.whatsapp.groupPolicy {shell_quote('open')}",
-                    f"openclaw --profile {profile} config set --strict-json channels.whatsapp.groups {shell_quote('{\"*\":{\"requireMention\":false}}')}",
-                    f"openclaw --profile {profile} config set --strict-json channels.whatsapp.accounts.default.allowFrom {shell_quote('[\"*\"]')}",
+                    f"openclaw --profile {profile} config set --strict-json channels.whatsapp.groups {groups}",
+                    f"openclaw --profile {profile} config set --strict-json channels.whatsapp.accounts.default.allowFrom {allow_from}",
                     f"openclaw --profile {profile} config set channels.whatsapp.accounts.default.dmPolicy {shell_quote('open')}",
                     f"openclaw --profile {profile} config set channels.whatsapp.accounts.default.groupPolicy {shell_quote('open')}",
-                    f"openclaw --profile {profile} config set --strict-json messages.groupChat.mentionPatterns {shell_quote('[\".*\"]')}",
+                    f"openclaw --profile {profile} config set --strict-json messages.groupChat.mentionPatterns {mention_patterns}",
                 ]
             )
         elif raw["kind"] == "dingtalk":
@@ -1172,8 +1176,9 @@ class OpenClawRuntimeService:
             except OSError:
                 pass
         try:
+            profile = str(raw["profile"])
             self.run_shell(
-                f"pkill -f {shell_quote(f'openclaw --profile {raw['profile']} gateway run')} || true",
+                f"pkill -f {shell_quote('openclaw --profile ' + profile + ' gateway run')} || true",
                 cancellation_requested=cancellation_requested,
             )
         except (OpenClawCommandCancelled, OpenClawCommandTimeout):

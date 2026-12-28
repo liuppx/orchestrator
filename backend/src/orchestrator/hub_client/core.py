@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from orchestrator.protocols.hub_v1 import (
     DeploymentMode,
+    OPERATIONS_RUNTIME,
     HubCommandResultAdapter,
     HubCommandResultV1,
     HubCommandEventV1,
@@ -126,7 +127,7 @@ class HubClientConfig:
             hostname=platform.node() or "unknown-host",
             operating_system=platform.system().lower() or "unknown",
             architecture=platform.machine() or "unknown",
-            resources={},
+            resources={"cpu_count": os.cpu_count()},
             state_path=state_path,
         )
 
@@ -191,6 +192,10 @@ class HubClient:
             if stored_hub_id and stored_hub_id != config.hub_id:
                 raise ValueError("Hub state database is already bound to a different Hub ID")
             self.store.set_meta("hub_id", config.hub_id)
+            if OPERATIONS_RUNTIME in self._adapters_by_type:
+                # A restart loads a new local release plan. Announce it immediately.
+                self.store.set_meta("next_heartbeat_at", "")
+                self.store.mark_inventory_due()
         except BaseException:
             self.process_lock.close()
             raise
@@ -271,7 +276,7 @@ class HubClient:
             if self._process_command(command):
                 executed += 1
                 stored_command = self.store.command(str(command.command_id))
-                inventory_changed = inventory_changed or (
+                inventory_changed = inventory_changed or command.runtime_type == OPERATIONS_RUNTIME or (
                     stored_command is not None
                     and stored_command["status"] == HubCommandPhase.SUCCEEDED.value
                     and command.operation in {
@@ -281,12 +286,14 @@ class HubClient:
                         HubCommandOperation.RUN_INSTANCE_ONCE,
                     }
                 )
+        # Do not delay the completed command's acknowledgement behind a long script.
+        flushed = self.flush_events() if executed and OPERATIONS_RUNTIME in self._adapters_by_type else 0
         executed_runs = self._run_due_schedules()
         if executed_runs:
             inventory_changed = True
         if inventory_changed:
             self.store.mark_inventory_due()
-        flushed = self.flush_events()
+        flushed += self.flush_events()
         if inventory_changed:
             updated_inventory = self.store.prepare_inventory(self._discover_instances())
             inventory_ack = self.transport.inventory(updated_inventory)
@@ -431,11 +438,22 @@ class HubClient:
             with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hub-run") as executor:
                 future = executor.submit(operation, context)
                 deadline = time.monotonic() + timeout_seconds
+                next_heartbeat = time.monotonic() + 20
                 while not future.done():
                     remaining = deadline - time.monotonic()
                     if remaining <= 0 or self._shutdown_requested.is_set():
                         break
                     wait((future,), timeout=min(1.0, remaining))
+                    if (OPERATIONS_RUNTIME in self._adapters_by_type and not future.done()
+                            and time.monotonic() >= next_heartbeat):
+                        try:
+                            report = self.transport.heartbeat(self._heartbeat_payload())
+                            self.store.save_heartbeat(report.model_dump(mode="json"))
+                            self.flush_events()
+                        except HubTransportError:
+                            # A running schedule owns no Backend lease. Deliver its result on reconnect.
+                            pass
+                        next_heartbeat = time.monotonic() + 20
                 if not future.done():
                     context.request_cancellation()
                     try:
@@ -479,6 +497,12 @@ class HubClient:
             operation_payload=payload,
         )
         run = self._append_run_event(run, "running", started_at=now)
+        if instance.runtime_type == OPERATIONS_RUNTIME:
+            try:
+                self.flush_events()
+            except HubTransportError:
+                # Keep the durable transitions for replay.
+                pass
         execution, reason = self._run_local_operation(
             lambda context: adapter.execute(command, context),
             payload.timeout_seconds,
@@ -506,6 +530,10 @@ class HubClient:
                 if not enabled(instance.instance_id):
                     continue
                 anchor = self.store.schedule_anchor(instance.instance_id, now)
+                enabled_since = getattr(adapter, "schedule_enabled_since", None)
+                if enabled_since:
+                    # A paused task must not catch up on slots missed during the pause.
+                    anchor = max(anchor, enabled_since(instance.instance_id) or now)
                 slot = latest_slot(instance.schedule, anchor, now)
                 if slot is None:
                     continue

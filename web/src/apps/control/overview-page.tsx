@@ -42,7 +42,7 @@ export function OverviewPage() {
       </header>
 
       <section className="execution-flow" aria-label="运行链路状态">
-        <div className="flow-step">
+        <Link to="/machines" className="flow-step" title="查看机器、服务和任务">
           <span className="flow-icon"><Server className="h-4 w-4" /></span>
           <div className="flow-step-copy">
             <span>机器 Hub</span>
@@ -51,7 +51,7 @@ export function OverviewPage() {
               detail={hubsQuery.isLoading || hubsQuery.error ? '连接状态' : '在线 / ' + (hubsQuery.data?.total ?? 0) + ' 台'}
             />
           </div>
-        </div>
+        </Link>
         <ArrowRight className="flow-connector" aria-hidden="true" />
         <div className="flow-step">
           <span className="flow-icon"><Cpu className="h-4 w-4" /></span>
@@ -139,7 +139,7 @@ export function OverviewPage() {
           <section className="surface-section">
             <div className="section-heading">
               <div><h2>机器 Hub</h2><p>管理实例所在的执行节点。</p></div>
-              <Link to="/runtime" className="text-link" aria-label="查看机器和运行实例">查看 <ArrowUpRight className="h-4 w-4" /></Link>
+              <Link to="/machines" className="text-link" aria-label="进入机器运维">运维 <ArrowUpRight className="h-4 w-4" /></Link>
             </div>
             {hubsQuery.isLoading ? <div className="empty-inline">正在检查机器连接…</div> : null}
             {hubsQuery.error ? (
@@ -183,7 +183,7 @@ export function OverviewPage() {
       </div>
 
       <footer className="scope-note">
-        当前版本只展示已接入的 OpenClaw Runtime 能力；未连接或未上报的机器不会标记为在线。
+        机器连接状态以最近心跳为准。服务部署和脚本任务请前往「机器运维」。
       </footer>
     </div>
   )

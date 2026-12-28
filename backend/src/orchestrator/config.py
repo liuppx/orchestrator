@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,6 +26,9 @@ class Settings(BaseSettings):
     application_config_dir: Path | None = Field(default=None, alias="HUB_APPLICATION_CONFIG_DIR")
     database_url: str | None = Field(default=None, alias="HUB_DATABASE_URL")
     hub_id: str = Field(default="", alias="HUB_ID")
+    machine_operators: dict[str, list[Annotated[str, Field(pattern=r"^0x[0-9a-fA-F]{40}$")]]] = Field(
+        default_factory=dict, alias="HUB_MACHINE_OPERATORS"
+    )
     hub_version: str = Field(default="0.1.0", alias="HUB_CLIENT_VERSION")
     hub_backend_url: str = Field(default="", alias="HUB_BACKEND_URL")
     hub_credential_file: Path | None = Field(default=None, alias="HUB_CREDENTIAL_FILE")
