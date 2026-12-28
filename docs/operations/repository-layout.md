@@ -9,7 +9,7 @@ to make those boundaries explicit.
 These directories define the current Orchestrator runtime and managed agent set and should be treated as
 the main delivery path:
 
-- `backend/`: Python control-plane service and API implementation.
+- `backend/`: Rust control plane, machine client, workers and PostgreSQL migrations.
 - `web/`: React control-plane UI source and build configuration.
 - `agents/openclaw/`: current OpenClaw-based managed agent implementations.
 - `agents/nanobot/`: current nanobot code kept under the unified agent tree.
@@ -53,7 +53,7 @@ organized for a future split into agent-specific sites:
   UCAN-adjacent session wiring, API clients, shared types, and query setup.
 - `web/src/apps/`: agent-facing application modules. Each agent app
   should keep its own screens and business UI here.
-- `web/dist/`: built static web UI artifact, deployed independently from the Python service.
+- `web/dist/`: built static web UI artifact, deployed independently from the Rust service.
   This directory is runtime/package output and should not be committed as source.
 
 Current rule of thumb:

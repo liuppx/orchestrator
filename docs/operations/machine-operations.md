@@ -18,7 +18,7 @@ deploy_instance 只调用本机 manifest 中配置的一个固定发布脚本和
 
 ## 1. 部署 Backend 和配置机器授权
 
-Backend 使用 PostgreSQL，并完成 Alembic migration。backend/.env 中必须配置非默认的高熵 HUB_SESSION_SECRET 和 HUB_MACHINE_OPERATORS，并满足其他 Backend 生产配置。
+Backend 使用 PostgreSQL，并完成 SQL 迁移。backend/.env 中必须配置非默认的高熵 HUB_SESSION_SECRET 和 HUB_MACHINE_OPERATORS，并满足其他 Backend 生产配置。
 
 例如，下面的值仅演示格式：
 
@@ -30,7 +30,7 @@ Backend 使用 PostgreSQL，并完成 Alembic migration。backend/.env 中必须
 
 ## 2. 在 Linux 机器安装 Machine Hub
 
-先用现有安全部署流程安装 Orchestrator 服务包到该机。服务包包含 Python 后端、Machine Hub runner 和配置模板，运行时身份使用本机 .env。为 Hub 使用独立系统账号，避免以 root 常驻。只授予它读取目标发布目录、执行目标模块 starter/health-check，以及运行批准的脚本所需权限。不要给 Hub 通用免密 root shell。
+先用现有安全部署流程安装 Orchestrator 服务包到该机。服务包包含 Rust 后端、Machine Hub runner 和配置模板，运行时身份使用本机 .env。为 Hub 使用独立系统账号，避免以 root 常驻。只授予它读取目标发布目录、执行目标模块 starter/health-check，以及运行批准的脚本所需权限。不要给 Hub 通用免密 root shell。
 
 在安装目录的 backend/.env 中填入该机器独有配置。敏感文件只允许服务账号读取：
 

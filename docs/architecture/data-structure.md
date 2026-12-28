@@ -27,24 +27,18 @@ OpenClaw profile 的正常位置在仓库之外：`$HOME/.openclaw-hub-<instance
 
 ## 存储选型
 
-未设置 `HUB_DATABASE_URL` 时，系统保留单机文件存储模式：控制面把实例注册表整份读写为 JSON，Project Agent 把状态数组整份序列化为 JSON。这是本地兼容路径，不适合多人或多进程在线生产。
+控制面以 PostgreSQL 保存实例、机器、登录会话和任务。Machine Hub 使用独立的本机 SQLite 保存执行进度和待发送事件。未设置 `HUB_DATABASE_URL` 时，控制面只支持基础检查、旧钱包挑战和单机 Project 文件状态。钱包身份、通行证、机器管理、实例目录和 worker 要使用 PostgreSQL。
 
-首期数据库适配已经提供：设置 `HUB_DATABASE_URL` 后，实例注册表、生命周期 task/hook 和 challenge 消费记录通过 SQLAlchemy 访问；版本化 migrations 提供初始 schema 及后续字段变更。未设置该变量时仍使用 JSON，便于本地快速开始。本地和生产统一从 `backend/.env` 读取配置；生产启用前在该文件配置数据库连接，再运行版本化迁移：
+在 `backend/.env` 配置数据库连接后，从仓库根目录运行迁移。版本号沿用 `alembic_version` 表。Rust 迁移器使用 PostgreSQL 事务和 advisory lock，按顺序执行编译时嵌入的 `backend/sql/0001_*.sql` 至当前版本。遇到未知版本会中止。已经迁移的库无需重建。
 
 ```bash
-(cd backend && uv run alembic upgrade head)
+(cd backend && cargo run --locked -- migrate)
 ```
 
-迁移旧数据时先停写并备份，目标库需为空，然后导入实例、Project Agent 状态和仍有效的 challenge 摘要：
+导入旧 JSON 时先停写并备份。将路径换成旧控制面目录的绝对路径，确保目标库为空。导入命令会一并检查同目录的 `project-agents/state.json` 和 `auth/consumed_challenges.json`，并将有效记录放在同一数据库事务中。文件密钥独立保存，数据库事务回滚后仍需核对密钥目录。
 
 ```bash
-set -a
-source backend/.env
-set +a
-(cd backend && uv run orchestrator-import-runtime-json "$HUB_RUNTIME_DIR/state.json" \
-  --database-url "$HUB_DATABASE_URL" \
-  --runtime-dir "$HUB_RUNTIME_DIR" \
-  --instances-root "$HUB_INSTANCES_ROOT")
+(cd backend && cargo run --locked --bin orchestrator-import-runtime-json -- /path/to/control-plane/state.json)
 ```
 
 首期 secret adapter 是节点本地文件，不是 KMS/云 Secret Manager；文件权限不等于静态加密。当前 OpenClaw profile 配置也需要收到钉钉明文凭证。正式公网运营前应完成外部 Secret Manager/KMS adapter、profile 凭证注入/轮换方案和备份加密；数据库模式目前适合单节点控制面，不代表已经具备多节点调度能力。
@@ -86,7 +80,7 @@ PostgreSQL 是生产控制面的数据库选择；单机开发若使用 SQLite�
 
 ## PostgreSQL 逻辑模型（首期 schema 已落地）
 
-下面的实体已由 SQLAlchemy model 和版本化 migration 建立；后续字段变化必须新增 migration，不得修改已应用的 migration。task 已支持 PostgreSQL 原子领取、租约续期、释放、持有者校验和结果回报，节点 worker 使用独立 `HUB_WORKER_TOKEN`；task 事件与 hook 在同一事务写入 outbox。`orchestrator-outbox-worker` 使用 `YEYING_WAREHOUSE_URL` 和短期 scoped `YEYING_WAREHOUSE_TOOL_TOKEN`，通过 Warehouse `warehouse.object.put` 异步归档；Warehouse 不可用时按指数退避，不阻塞控制面。
+下面的实体已由 SQLx 与版本化 SQL 迁移 建立；后续字段变化必须新增 migration，不得修改已应用的 migration。task 已支持 PostgreSQL 原子领取、租约续期、释放、持有者校验和结果回报，节点 worker 使用独立 `HUB_WORKER_TOKEN`；task 事件与 hook 在同一事务写入 outbox。`orchestrator-outbox-worker` 使用 `YEYING_WAREHOUSE_URL` 和短期 scoped `YEYING_WAREHOUSE_TOOL_TOKEN`，通过 Warehouse `warehouse.object.put` 异步归档；Warehouse 不可用时按指数退避，不阻塞控制面。
 
 | 实体 | 关键字段/约束 | 用途 |
 | --- | --- | --- |
@@ -140,7 +134,7 @@ PostgreSQL 是生产控制面的数据库选择；单机开发若使用 SQLite�
 
 1. **存储迁出仓库**：为 macOS 开发环境采用 `~/Library/Application Support/orchestrator/`；Linux 开发环境采用 `${XDG_STATE_HOME:-$HOME/.local/state}/orchestrator/`。生产使用 `/var/lib/orchestrator/`。分别配置控制面状态与实例数据路径，停止服务后迁移、校验并保留回滚副本，再切换默认路径。
 2. **敏感字段脱离 JSON**：已将控制面 `client_secret` 拆到节点权限受限文件，任务/hook payload 做敏感键过滤。后续替换为 KMS/Secret Manager，并解决 OpenClaw profile 内明文配置和安全轮换；日志和 hook payload 还需经过字段白名单审查。
-3. **可靠持久层**：已建立 PostgreSQL/SQLite 共享 schema、Alembic migration、JSON 导入工具、task 原子领取/租约和 Warehouse outbox worker。仍需补导入校验/回滚演练、审计保留策略和生产监控；SQLite 仅供本地开发。
+3. **可靠持久层**：已建立 PostgreSQL 版本化 SQL 迁移、Machine Hub 本机 SQLite、JSON 导入工具、task 原子领取/租约和 Warehouse outbox worker。仍需补导入校验/回滚演练、审计保留策略和生产监控；生产机器需要持久化其本机 SQLite。
 4. **保留策略**：登录 challenge 仅保留到过期；控制面与实例日志设置轮转和容量上限；hook/task 审计设置明确期限；trash 设置可配置保留天数并提供预览与显式确认清理。策略落实前不自动删除现有数据。
 5. **权限与验证**：创建目录时使用服务账号所有权和最小权限（目录建议 `0700`、文件建议 `0600`）；增加备份恢复演练、迁移校验、过期清理和发布包排除的自动化测试。
 

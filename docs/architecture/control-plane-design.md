@@ -162,7 +162,7 @@ Runtime Node 运维接口：
 
 ## 7. 运行、测试与升级
 
-本地前后端启动命令以仓库根目录 [README](../../README.md) 为准。数据库 schema 通过 Alembic 管理，部署升级前先备份并执行 `cd backend && uv run alembic upgrade head`。生产服务脚本、独立 worker、健康检查与回滚步骤见[生产部署与运维](../operations/deployment.md)。
+本地前后端启动命令以仓库根目录 [README](../../README.md) 为准。当前 Rust 后端的数据库迁移与备份步骤见[运行时数据规划](./data-structure.md)。生产服务脚本、独立 worker、健康检查与回滚步骤见[生产部署与运维](../operations/deployment.md)。
 
 当前测试重点覆盖钱包鉴权/实例隔离、PostgreSQL 存储语义（使用 SQLite 测试后端）、任务租约和重试、发布签名/部署限制，以及 Messenger/Trader 适配器。单元测试通过不等于远程 Node、多主机调度或生产环境已经验收。
 

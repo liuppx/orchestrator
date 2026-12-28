@@ -15,6 +15,7 @@
 - [`architecture/`](architecture/) 说明项目概念、领域边界、当前能力、技术设计、数据结构和关键架构决策。
 - [`integrations/`](integrations/) 说明与 YeYing Project、Node Registry 及市场制品的集成。
 - [`operations/`](operations/) 提供配置、部署、机器接入、验收和排障手册。
+- [`openapi/`](openapi/) 保存 [HTTP API 契约](openapi/orchestrator.json)。
 - [`protocols/`](protocols/) 保存 Orchestrator 维护的跨组件机器可读协议。当前包括 Hub v1 JSON Schema。
 - [`archive/legacy/`](archive/legacy/) 保存只用于追溯的历史文档，不作为当前操作依据。
 
@@ -46,9 +47,9 @@
 文档中的状态使用以下含义。当前实现表示已有代码或经过验证的操作步骤。已采纳待实施表示架构决策已确定，但有明确的实现或验收缺口。提案表示尚未实现且仍需评审。历史归档表示仅为回溯保留。
 
 - 项目术语以[核心概念](architecture/核心概念.md)为准，系统边界以[系统架构](architecture/system-architecture.md)为准。
-- 当前实现能力以[控制面能力与接口](architecture/control-plane-overview.md)、系统架构中的实现核对、实际代码和测试为准。[控制面技术设计](architecture/control-plane-design.md)是 2026-10-31 的历史快照，不作为当前实现状态的权威来源。协议字段以协议契约或运行服务生成的 OpenAPI 描述为准。
-- Hub v1 的消息结构以 [`hub-v1.schema.json`](protocols/hub-v1.schema.json) 为准。仓库暂未维护独立版本化 OpenAPI 文件，HTTP 路由字段以运行服务生成的 OpenAPI 描述和 FastAPI 路由实现为准。
-- 数据库结构以 `backend/alembic/versions/` 迁移为准，数据用途和备份边界见[数据结构说明](architecture/data-structure.md)。
+- 当前实现能力以[控制面能力与接口](architecture/control-plane-overview.md)、系统架构中的实现核对、实际代码和测试为准。[控制面技术设计](architecture/control-plane-design.md)是 2026-10-31 的历史快照，不作为当前实现状态的权威来源。协议字段以对应的机器可读契约为准。
+- Hub v1 的消息结构以 [`hub-v1.schema.json`](protocols/hub-v1.schema.json) 为准。HTTP 路由和请求字段以 [OpenAPI 契约](openapi/orchestrator.json) 为准。Rust 服务在编译时嵌入这份文件，并通过 `/openapi.json` 提供相同内容。
+- 数据库结构以 `backend/sql/` 迁移为准，数据用途和备份边界见[数据结构说明](architecture/data-structure.md)。
 - Orchestrator 后端配置以 [`backend/.env.template`](../backend/.env.template) 为准，其他 Agent、脚本的配置以其目录内模板为准。
 - 部署和故障处理步骤以 `operations/` 下对应手册及实际脚本为准。旧内容见 `archive/legacy/`，不能据此推断当前产品能力。
 

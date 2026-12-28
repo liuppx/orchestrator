@@ -35,7 +35,7 @@ Web 调用 Backend API，不直连 Hub。当前 Runtime 控制台主要使用以
 - `/api/v1/public/runtime/instances/{id}/actions/*` 更新实例期望状态、触发计划任务或删除实例。
 - 日志、诊断、配对及运行历史路由按 Adapter 能力分别提供。
 
-Hub 端使用带版本的机器协议，权威消息约束见[Hub v1 JSON Schema](../protocols/hub-v1.schema.json)。Project 应用生命周期接口见[Project 应用生命周期集成](../integrations/node-runtime-protocol.md)。HTTP 接口暂未单独导出版本化 OpenAPI 文件，字段以运行服务生成的 OpenAPI 描述和 FastAPI 路由为准。
+Hub 端使用带版本的机器协议，权威消息约束见[Hub v1 JSON Schema](../protocols/hub-v1.schema.json)。Project 应用生命周期接口见[Project 应用生命周期集成](../integrations/node-runtime-protocol.md)。HTTP 路由和请求结构见 [OpenAPI 契约](../openapi/orchestrator.json)。服务通过 Rust、Axum 和 SQLx 实现，运行时可访问 `/openapi.json`。
 
 ## 启动与运维
 

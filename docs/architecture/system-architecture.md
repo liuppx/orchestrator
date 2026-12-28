@@ -117,6 +117,6 @@ Orchestrator 处于几个成熟类别的交叉处，不应照搬单一产品的�
 - 产品职责：各产品官方文档，高置信；功能交叉部分按官方公开描述做归纳，中置信。
 - 价格：各产品官方 pricing 页面，高置信为页面当前显示值；币种、套餐和用量计费会变，不视为长期价格承诺。
 - 市场位置：产品类别定位，基于官方职责的分析判断，中置信；不是市场份额研究，也未覆盖所有 Agent 平台。
-- 仓库现状：本仓库 API、SQLAlchemy 模型、worker、adapter 与测试，高置信。
+- 仓库现状：本仓库 API、SQLx 查询与 SQL 迁移、worker、adapter 与测试，高置信。
 
 官方价格来源：[Dify Cloud](https://dify.ai/pricing)、[LangSmith](https://www.langchain.com/pricing)、[Portainer](https://www.portainer.io/pricing)、[Temporal Cloud](https://temporal.io/pricing)。

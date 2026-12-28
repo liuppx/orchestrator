@@ -12,7 +12,7 @@
                   OpenClaw-A  OpenClaw-B
 ```
 
-要求：Backend 使用 staging PostgreSQL 并完成 Alembic migration；Hub-A 和 Hub-B 使用不同的 `HUB_ID`、凭证文件、状态 SQLite、OpenClaw 状态目录和实例根目录。公网或跨主机地址必须使用 HTTPS；只有本机回环开发地址允许 HTTP。
+要求：Backend 使用 staging PostgreSQL 并完成 SQL 迁移；Hub-A 和 Hub-B 使用不同的 `HUB_ID`、凭证文件、状态 SQLite、OpenClaw 状态目录和实例根目录。公网或跨主机地址必须使用 HTTPS；只有本机回环开发地址允许 HTTP。
 
 ## 1. 准备与凭证
 
@@ -75,16 +75,15 @@ python3 scripts/accept_machine_hub_staging.py \
 
 ## 5. 租约失效与取消
 
-在 staging 临时制造一个可控的长 OpenClaw CLI 操作（例如仅对 staging profile 使用 wrapper 延迟，不修改生产 PATH），然后验证以下两种情况：
+在 staging 使用清单中专门登记的无副作用长任务（例如只执行 `sleep 90` 的脚本），然后验证以下两种情况：
 
 1. 让 Hub 续租收到 `409`，或阻断 Backend 一段时间直到 lease 接近到期。
 2. 在命令执行期间向 Hub 发送 `SIGTERM`，再让服务恢复。
 
 预期结果：
 
-- Hub 向当前 Adapter 发出取消并等待本机操作结束，不领取下一条命令。
-- OpenClaw 子进程组先收到 `SIGTERM`，3 秒后仍未退出则收到 `SIGKILL`。
-- 命令结果为 `unknown`，错误码为 `LEASE_LOST`、`COMMAND_CANCELLED` 或 `COMMAND_TIMEOUT`，不能误报 `failed` 后自动重试。
+- Hub 取消当前任务并终止受管进程组。
+- 续租拒绝后，客户端记录 `unknown` 与 `EXECUTION_UNCERTAIN`。中途退出时，重启后先恢复 SQLite 中断记录并检查待上报事件。已过期或被替代的命令不会因迟到事件改变终态。
 - 用 `ps -eo pid,ppid,pgid,args` 和按 profile 的 `pgrep` 检查没有残留的 Hub 管理进程组。主动脱离原进程组的后代必须单独记录并阻断上线。
 
 ## 6. Hub 重启恢复

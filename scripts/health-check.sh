@@ -2,13 +2,14 @@
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-env_file="${HUB_ENV_FILE:-$root_dir/backend/.env}"
-if [[ -f "$env_file" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$env_file"
-  set +a
+binary="$root_dir/backend/bin/orchestrator"
+[[ -x "$binary" ]] || binary="$root_dir/backend/target/release/orchestrator"
+if [[ -x "$binary" ]]; then
+  settings="$(cd "$root_dir/backend" && "$binary" service-paths)"
+  HUB_RUNTIME_DIR="$(printf '%s\n' "$settings" | sed -n '1p')"
+  HUB_BIND_ADDR="$(printf '%s\n' "$settings" | sed -n '2p')"
 fi
+explicit_url="${HEALTH_BASE_URL:-}"
 
 bind_addr="${HUB_BIND_ADDR:-127.0.0.1:3900}"
 base_url="${HEALTH_BASE_URL:-http://${bind_addr}}"
@@ -24,7 +25,7 @@ usage() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --level) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; level=$2; shift 2 ;;
-    --base-url) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; base_url=$2; shift 2 ;;
+    --base-url) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; base_url=$2; explicit_url=$2; shift 2 ;;
     --timeout) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; timeout=$2; shift 2 ;;
     --help|-h) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
@@ -45,12 +46,11 @@ check_process() {
   }
 }
 
-check_http() {
-  curl --silent --show-error --fail --max-time "$timeout" "${base_url%/}/api/v1/public/health" >/dev/null
-}
-
-check_process || exit 1
-if [[ "$level" != liveness ]]; then
-  check_http || exit 1
+if [[ -z "$explicit_url" ]]; then
+  check_process
 fi
-printf 'orchestrator level=%s status=pass url=%s/api/v1/public/health\n' "$level" "${base_url%/}"
+curl --silent --show-error --fail --max-time "$timeout" "${base_url%/}/api/v1/public/health" >/dev/null
+if [[ "$level" != liveness ]]; then
+  curl --silent --show-error --fail --max-time "$timeout" "${base_url%/}/api/v1/public/ready" >/dev/null
+fi
+printf 'orchestrator level=%s status=pass url=%s\n' "$level" "$base_url"

@@ -1,42 +1,29 @@
-# Backend
+# Orchestrator Rust 后端
 
-Python/FastAPI control plane, packaged as `orchestrator`.
+本地前后端启动见[快速开始](../README.md)。从仓库根目录或本目录启动时，服务读取同一份 `.env`，同名进程环境变量优先。生产安装、机器接入和独立进程的操作见[运维文档](../docs/operations/deployment.md)。
 
-From the repository root, install and run it with:
+## 代码入口
 
-```bash
-(cd backend && uv sync)
-test -f backend/.env || cp backend/.env.template backend/.env
-(cd backend && uv run alembic upgrade head)  # HUB_DATABASE_URL 已配置时执行
-bash scripts/starter.sh start
-```
+- `src/main.rs` 和 `src/lib.rs` 负责服务启动、配置、Axum 路由和请求校验。HTTP 路由定义来自[OpenAPI](../docs/openapi/orchestrator.json)，协议消息见[Hub v1](../docs/protocols/hub-v1.schema.json)。两份契约均在编译时嵌入，构建时需要完整仓库。
+- `src/auth.rs` 管理钱包、通行证和签名会话。`src/catalog.rs`、`src/hubs.rs` 和 `src/tasks.rs` 管理实例、机器、指令和 Project 任务。`src/workspaces.rs` 对接独立业务智能体。
+- `src/machine/` 管理本机适配器和 SQLite 执行记录。`src/workers/` 负责 Node 发布包验证、应用部署和 Warehouse 投递。
+- `src/db.rs` 通过 SQLx 执行 `sql/0001_*.sql` 起的 PostgreSQL 迁移并复用历史版本表。新增变更需追加脚本并注册版本。`sql/hub_client.sql` 只用于机器本地记录。
 
-The control plane runs as a native Python process managed by `scripts/starter.sh`; Docker is not used to start Orchestrator. See the [root README](../README.md) for local web UI startup and [operations docs](../docs/operations/deployment.md) for deployment. Stop it with `bash scripts/starter.sh stop`.
+## 验证
 
-Use `backend/.env` for both local and production service configuration, with values appropriate to each environment. For PostgreSQL, set `HUB_DATABASE_URL` there and apply the versioned schema before starting the service:
+在 `backend/` 目录执行以下命令。
 
 ```bash
-(cd backend && uv run alembic upgrade head)
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked --release --bins
 ```
 
-The database mode stores control-plane metadata and task state. OpenClaw profiles, active workspaces, logs, and other process-local files remain on the configured node volumes. See [runtime data planning](../docs/architecture/data-structure.md) for the migration and backup boundary.
-
-When Warehouse archiving is configured with `YEYING_WAREHOUSE_URL` and a short-lived scoped `YEYING_WAREHOUSE_TOOL_TOKEN`, run the outbox worker separately:
+对隔离的 PostgreSQL 测试库执行集成测试时，设置 `ORCHESTRATOR_TEST_DATABASE_URL`。测试创建独立 schema，结束时删除它。测试不读取开发环境的数据库连接。
 
 ```bash
-uv run orchestrator-outbox-worker
+ORCHESTRATOR_TEST_DATABASE_URL=postgresql://localhost/orchestrator_test cargo test --locked --test postgres -- --ignored
 ```
 
-After correcting a permanent Warehouse or authorization failure, explicitly requeue failed records with `uv run orchestrator-outbox-worker --retry-failed --once`.
-
-## Application lifecycle worker
-
-`orchestrator-runtime-worker` consumes persisted install, upgrade, and uninstall tasks. It is disabled unless `HUB_RUNTIME_EXECUTOR_ENABLED=true`; the node must have Docker Compose v2, PostgreSQL, a Node Runtime Agent credential, and trusted publisher public keys configured in `backend/.env`. Transient Node/Docker/healthcheck errors use persistent exponential retry scheduling, bounded by `HUB_WORKER_MAX_ATTEMPTS`. Configure `HUB_APPLICATION_CONFIG_DIR` with per-Project/app JSON files owned by the service account and mode `0600` for values referenced by `runtime.json.environment`. The JSON maps allowed source names such as `DB_HOST` or `DB_PASSWORD` to strings; `APP_URL` is derived by the worker. Its owner directory is the first 24 hex characters of SHA-256 over the `X-YeYing-Instance` value. Do not put credentials in lifecycle request payloads.
-
-Start one worker on the deployment node; it reads `backend/.env` from its working directory:
-
-```bash
-(cd backend && uv run orchestrator-runtime-worker)
-```
-
-The executor verifies the exact published release and Ed25519 signature, then generates its own constrained Compose definition; it never executes the publisher's Compose file. Containers bind only to loopback. Configure a separate reverse proxy before exposing apps. Release `host_port` is static today, so only one deployment may use the same port on a node; multi-Project port reservations and tenant-aware routing remain future work. `latest` is not accepted. Keep the worker disabled until those operational prerequisites are reviewed.
+浏览器端到端测试在社区 tester 仓库的 orchestrator 目录维护。

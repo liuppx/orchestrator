@@ -51,11 +51,11 @@ Backend 负责“谁可以让哪台机器上的哪个实例做什么”；Hub �
 
 ### 传输
 
-首版采用 Hub 主动发起的 HTTPS 请求和短轮询/长轮询，不要求 Hub 暴露入站端口，不把 WebSocket、gRPC、Kubernetes 或 SSH 作为上线前提。协议使用版本化 JSON API。Pydantic wire contract 位于 `backend/src/orchestrator/protocols/hub_v1.py`，发布的 JSON Schema 位于 `docs/protocols/hub-v1.schema.json`，契约测试位于 `backend/tests/test_hub_protocol_contract.py`。服务端与客户端协议循环已有首期实现；仓库包含内存模拟 Adapter 和真实 OpenClaw 本机 Adapter，支持 create/inspect/start/stop/delete/update-model/logs/diagnose/pair-whatsapp。业务结果使用严格类型化 result union，经本地 outbox、Backend 事件持久化和重放返回；日志结果做脱敏、相对路径化并限制大小，WhatsApp 配对在崩溃恢复时报告 unknown 而不重复启动。
+首版采用 Hub 主动发起的 HTTPS 请求和短轮询/长轮询，不要求 Hub 暴露入站端口，不把 WebSocket、gRPC、Kubernetes 或 SSH 作为上线前提。协议使用版本化 JSON API。[Hub v1 契约](../protocols/hub-v1.schema.json)约束机器消息，[HTTP 契约](../openapi/orchestrator.json)约束请求。Rust 服务和客户端编译时嵌入契约，`backend/src/catalog.rs` 与 `backend/src/hubs.rs` 检查跨字段约束。修改协议时同步更新两份契约，并在 `backend/` 执行 `cargo test --locked`。
 
-客户端代码位于 `backend/src/orchestrator/hub_client/`：本机 SQLite 保存 inbox、outbox、事件 cursor、Hub heartbeat 和待确认 inventory；命令状态与事件在同一事务提交，网络恢复先补报事件。HTTP transport 对非回环明文 HTTP 拒绝发送凭证。命令恢复时 start/stop 由 Adapter inspect/reconcile，create 先检查本机实例是否已落盘再决定恢复执行。OpenClaw Hub Adapter 使用 Hub 本机 JSON 状态与 Secret Store，不依赖 Backend PostgreSQL；旧数据显式迁移时才临时读取原数据库。Runtime API 与旧 Messenger API 经 Backend 校验 owner 后派发，inventory/事件回填控制面目录。DingTalk secret 仅以目标 Hub 专属 Fernet 密文保存在命令表中，Hub 解密后写本机 Secret Store。`orchestrator-machine-hub --simulate` 仍仅供协议联调；守护进程安装/升级和远程多机生产验收仍未完成，受控 OpenClaw 子进程取消与超时清理已由 Adapter 实现并有回归测试。
+客户端入口位于 `backend/src/machine.rs`，适配器和本地持久化位于 `backend/src/machine/`。每轮同步上报心跳、补发未确认的事件并上报清单，再领取一条命令。SQLite 事务保存命令状态和待发送事件。执行前先持久化 running，执行中断且无法确认副作用时回报 unknown，避免重复发布或配对。非回环地址必须使用 HTTPS。
 
-修改 wire model 后，在 `backend/` 目录执行 `uv run python -m orchestrator.protocols.export_hub_schema` 更新 JSON Schema；契约测试会检查生成文件与 Python 定义一致。
+工作台通过 Backend 校验所有权和机器权限。Machine Hub 在本机执行固定操作，将配置和密钥保存到受限目录。DingTalk 和模型 API 密钥使用每台机器独立的 Fernet 密钥加密后写入命令，客户端解密后使用。日常运行无需直接访问控制面数据库。
 
 ### 核心交互
 
@@ -82,7 +82,7 @@ Backend 负责“谁可以让哪台机器上的哪个实例做什么”；Hub �
 
 已登录工作台的 OpenClaw start/stop 路由会在 Backend 校验实例 owner 后调用相同命令服务，并使用钱包身份写入审计事件；工作台不会获得 Hub 凭证或直接连接 Hub。
 
-Hub 凭证通过数据库管理，不复用旧 `HUB_RUNTIME_NODE_TOKENS`。管理员 API 暂由全局 `HUB_ADMIN_TOKEN` 保护，不是用户级授权方案；不可直接开放为普通工作台命令入口。部署使用 PostgreSQL 并先执行 Alembic migration。
+Hub 凭证通过数据库管理，不复用旧 `HUB_RUNTIME_NODE_TOKENS`。管理员 API 暂由全局 `HUB_ADMIN_TOKEN` 保护，不是用户级授权方案；不可直接开放为普通工作台命令入口。部署使用 PostgreSQL 并先执行 SQL 迁移。
 
 ### 命令与收敛语义
 

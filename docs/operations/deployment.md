@@ -17,11 +17,19 @@ test -f backend/.env || cp backend/.env.template backend/.env
 在构建机或目标机从仓库根目录执行：
 
 ```bash
-(cd backend && uv sync)
-(cd web && npm ci && npm run build)
+(cd backend && cargo build --release --bins --locked)
+(cd web && npm install && npm run build)
 ```
 
-如需由控制面管理 OpenClaw 实例，按环境准备 OpenClaw：
+构建机使用 Rust 稳定版、C 工具链、Node.js 22+ 和 npm。构建目标的操作系统、架构和运行库需与部署主机一致。服务包在 `backend/bin/` 提供原生可执行文件，源码构建产物在 `backend/target/release/`。服务包无需安装 Cargo。以下命令在服务包根目录执行，源码构建时将 `backend/bin/` 换成 `backend/target/release/`。
+
+升级前保留上一版服务包，备份 PostgreSQL、`backend/.env`、Hub 本机 SQLite、实例目录及本机密钥。先停旧进程再迁移。保留原 schema 版本记录、Hub ID、凭证和本机状态路径。若需回退，先停止新进程并核对数据库版本，恢复匹配的服务包和备份。
+
+```bash
+backend/bin/orchestrator migrate
+```
+
+如需由控制面管理 OpenClaw 实例，按环境准备 OpenClaw。
 
 ```bash
 bash scripts/setup/openclaw_prepare.sh install
@@ -31,7 +39,7 @@ bash scripts/setup/openclaw_prepare.sh patch
 
 ## 服务启停
 
-Orchestrator 控制面以本机 Python 进程运行，由仓库脚本管理；不通过 Docker 镜像或 Compose 启动。打包部署与本地运行均使用同一套脚本：
+Orchestrator 控制面以本机 Rust 二进制进程运行，由仓库脚本管理；不通过 Docker 镜像或 Compose 启动。生产启停命令如下。
 
 ```bash
 bash scripts/starter.sh start
@@ -43,15 +51,13 @@ bash scripts/starter.sh stop
 
 ## Machine Hub 协议联调
 
-Hub 客户端提供模拟 Adapter 和 OpenClaw typed Adapter，状态库带单进程锁，且每次请求都会从 `0600` 凭证文件读取 token，因此可在保留旧凭证有效期内原子替换文件完成无停机轮换。当前仓库提供本地预检脚本及 systemd user / macOS LaunchAgent 模板；它们覆盖单机安装、启动、重启和日志查看，尚不包含自动升级/回滚、完整进程隔离或远程多机生产验收。真实 staging 验收步骤见[Machine Hub staging 验收](./hub-staging-acceptance.md)。先为机器 Hub 签发凭证，将 token 保存到独立 `0600` 文件，并在 Backend 与 Hub 配置 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL_FILE`、可持久化的 `HUB_CLIENT_STATE_DB`；若启用 DingTalk 实例创建，需在 Hub 设置本机 `HUB_COMMAND_ENCRYPTION_KEY`，并在 Backend 的 `HUB_COMMAND_ENCRYPTION_KEYS` JSON map 中为该 Hub ID 配置同一 key。每台 Hub 应使用独立 key。日常 Hub 运行不需要 `HUB_DATABASE_URL`。Backend 与 Hub 必须指向同一个 `HUB_ID`；非回环地址必须使用 HTTPS。安装 Python 依赖并检查本地配置：
+Hub 客户端提供模拟 Adapter 和 OpenClaw typed Adapter，状态库带单进程锁，且每次请求都会从 `0600` 凭证文件读取 token，因此可在保留旧凭证有效期内原子替换文件完成无停机轮换。当前仓库提供本地预检脚本及 systemd user / macOS LaunchAgent 模板；它们覆盖单机安装、启动、重启和日志查看，尚不包含自动升级/回滚、完整进程隔离或远程多机生产验收。真实 staging 验收步骤见[Machine Hub staging 验收](./hub-staging-acceptance.md)。先为机器 Hub 签发凭证，将 token 保存到独立 `0600` 文件，并在 Backend 与 Hub 配置 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL_FILE`、可持久化的 `HUB_CLIENT_STATE_DB`；若启用 DingTalk 实例创建，需在 Hub 设置本机 `HUB_COMMAND_ENCRYPTION_KEY`，并在 Backend 的 `HUB_COMMAND_ENCRYPTION_KEYS` JSON map 中为该 Hub ID 配置同一 key。每台 Hub 应使用独立 key。日常 Hub 运行不需要 `HUB_DATABASE_URL`。Backend 与 Hub 必须指向同一个 `HUB_ID`；非回环地址必须使用 HTTPS。安装服务包后检查本地配置。
 
 ```bash
-cd backend && uv sync --locked
-cd ..
 scripts/run_machine_hub.sh --check --openclaw
 ```
 
-`backend/.env` 由 runner 的工作目录加载。先编辑对应模板，把 `__REPO_ROOT__` 替换为仓库绝对路径；launchd 模板还需把 `__USER_HOME__` 替换为该 macOS 用户的 home 目录。确保服务用户的 `PATH` 能找到 `openclaw`，并且仓库、`.env`、本机 Runtime 目录只允许可信用户访问。服务运行时同样会先执行本地预检，再启动 Hub；直接调试可运行 `scripts/run_machine_hub.sh --openclaw --once`。
+`backend/.env` 由 runner 的工作目录加载。先编辑对应模板，把 `__REPO_ROOT__` 替换为仓库绝对路径；launchd 模板还需把 `__USER_HOME__` 替换为该 macOS 用户的 home 目录。确保服务用户的 `PATH` 能找到 `openclaw`、`ps` 和 `lsof`。当网关重写进程名时，Hub 会核对监听端口所属的 PID，并且仓库、`.env`、本机 Runtime 目录只允许可信用户访问。服务运行时同样会先执行本地预检，再启动 Hub；直接调试可运行 `scripts/run_machine_hub.sh --openclaw --once`。
 
 Linux systemd user service：
 
@@ -91,18 +97,19 @@ launchctl bootout gui/$(id -u)/com.yeying.orchestrator.machine-hub
 rm ~/Library/LaunchAgents/com.yeying.orchestrator.machine-hub.plist
 ```
 
-服务收到 SIGTERM/SIGINT 后会停止领取下一轮工作并请求当前 Adapter 取消，再关闭本机状态库；OpenClaw CLI 子进程组会先收到 SIGTERM，超过 3 秒仍未退出时收到 SIGKILL。部署前仍需为有副作用的命令保留足够的停止超时，并将不确定状态按 Hub 命令恢复流程处理。
+Hub 收到 SIGTERM 或 SIGINT 后取消当前同步并退出。正在同步等待的脚本或 CLI 任务会终止。重启时必须复用同一份 SQLite 状态库，以便继续投递事件并将未完成的运行标记为 `unknown`。
 
 OpenClaw Adapter 从 Hub 本机状态文件发现实例，并通过 Hub 执行 `create_instance`、`inspect_instance`、`start_instance`、`stop_instance`、`delete_instance`、`update_instance_model`、`get_instance_logs`、`diagnose_instance` 和 `pair_whatsapp`；restart 和任意命令仍不支持。运行时控制台及旧 Messenger `/agent` API 会由 Backend 校验用户实例所有权后，经 Hub command queue 下发并等待终态回报。DingTalk client secret 在数据库中只保存按目标 Hub key 加密的 Fernet 密文，Hub 解密后写入本地 Secret Store。日志结果在 Hub 侧脱敏、限长并使用相对路径；配对命令恢复不确定时报告 unknown，不会重复启动。Hub 离线或未上报能力时请求失败，不会回退到 Backend 直接操作进程。首次迁移已有实例时，在 Hub 临时配置旧数据源的 `HUB_DATABASE_URL`，执行：
 
 ```bash
-cd backend
-uv run orchestrator-machine-hub --migrate-openclaw-state
+backend/bin/orchestrator-machine-hub --migrate-openclaw-state
 ```
 
 该命令只复制实例元数据与本地密钥，不删除源数据库或运行目录。复制完成后从日常 Hub 配置中移除 `HUB_DATABASE_URL`。`--simulate` 仍只上报虚构实例用于协议联调；`--once` 可执行一轮同步后退出。Hub 本地 SQLite 数据包含 inbox/outbox cursor，不能删除或在重装后重建，否则可能无法续接 Backend 的事件 sequence。
 
-当前 Hub 客户端每轮只领取一条命令。执行超过租约续期间隔的操作会在后台周期性续租；Backend 明确拒绝续租，或续租连接持续失败并接近租约到期时，客户端会向 Adapter 请求取消并等待本机操作停止，再将结果记为 `unknown`。每条 OpenClaw CLI 子进程默认最多运行 300 秒，可通过 `HUB_OPENCLAW_COMMAND_TIMEOUT_SECONDS` 调整；取消或超时会先向子进程组发送 SIGTERM，3 秒后仍未退出则发送 SIGKILL。Hub 收到 SIGTERM/SIGINT 时也会请求当前 Adapter 取消。子进程或 Hub 在外部副作用发生后中断时，重启恢复会先检查本地实例状态；无法证明结果时保持 `unknown`，不会盲目重放配对操作。该处理覆盖 Hub 管理的子进程组，但无法保证清理主动脱离进程组的后代，也不能证明外部服务端副作用是否完成；自动升级/回滚、完整进程隔离和多机生产验收仍需单独完成。
+Hub 每轮只领取一条命令。执行期间每隔约 15 秒续租一次，续租失败或达到指令截止时间时取消执行并记录 `unknown`。脚本或 CLI 任务自身超时时，Hub 先向进程组发送 SIGTERM，300 毫秒后用 SIGKILL 清理剩余进程。任务被取消时直接终止进程组。已脱离进程组的后代以及外部服务产生的副作用需要单独核实。
+
+OpenClaw Gateway 是独立常驻进程。WhatsApp 配对命令返回的是进程启动结果，常驻 Hub 对配对进程的默认监控时限为 300 秒，可用 `HUB_OPENCLAW_COMMAND_TIMEOUT_SECONDS` 调整。超时后先发送 SIGTERM，3 秒后再发送 SIGKILL。Hub 退出后不再监控已启动的配对进程。生产环境应使用常驻模式，避免用 `--once` 发起配对。
 
 ## 健康检查
 
@@ -115,13 +122,17 @@ bash scripts/doctor_full_stack.sh
 
 ## 打包发布
 
-注意：此脚本会清空 `output/` 下现有内容。无参数运行时会从 `origin/main` 选择版本、创建 patch tag 并推送到远端；运行前请确认 `output/` 中没有需要保留的文件，并确认远端发布时机。
+先提交本次变更，确认工作区干净并安装 `jq` 和 `tar`。下面以本地验证版本为例。正式发布时使用实际版本号、标签提交和对应的源码提交。打包脚本要求输出目录为空，且不会创建或推送标签。
 
 ```bash
-bash scripts/package.sh
+output_dir=$(mktemp -d)
+bash scripts/package.sh --ref HEAD --source-commit HEAD --version 0.1.0 --output-dir "$output_dir"
+cat "$output_dir/release-manifest.json"
 ```
 
-安装包输出到 `output/`，manifest 中分别包含 `orchestrator` service 和 `orchestrator-web` static artifact。服务包包含 `backend/`、`agents/` 和 `scripts/`，静态包只包含 `web/dist/`；运行中的 `runtime/` 状态不会进入制品。两种制品可分别升级和回滚。生产 Nginx 将 `/opt/deploy/static/orchestrator-web/current` 作为站点 root，并仅把 `/api/` 代理到 Orchestrator 服务端口。部署前先迁移并验证 Nginx 配置，再启用 `static-units.conf` 对应静态单元。
+清单包含 `orchestrator-service` 服务包和 `orchestrator-web` 静态包。服务包包含六个 Rust 可执行文件、配置模板、独立 Agent、部署模板和运维脚本。静态包包含 `web/dist/` 的构建结果。真实 `backend/.env` 与 `runtime/` 数据保留在部署主机。
+
+两种制品可分别升级和回滚。生产 Nginx 将 `/opt/deploy/static/orchestrator-web/current` 作为站点 root，并仅把 `/api/` 代理到 Orchestrator 服务端口。部署前先迁移并验证 Nginx 配置，再启用 `static-units.conf` 对应静态单元。
 
 ```nginx
 server {
@@ -139,9 +150,9 @@ server {
 ## 目录用途
 
 - [运行时数据分类与保留规划](../architecture/data-structure.md)
-- 生产数据库首次启用前：在 `backend/.env` 设置 `HUB_DATABASE_URL`，执行 `cd backend && uv run alembic upgrade head`，再按[运行时数据结构与迁移说明](../architecture/data-structure.md)的停写、备份和空库导入步骤迁移旧 JSON。
-- Warehouse 归档是独立 worker：配置 `YEYING_WAREHOUSE_URL` 和短期 scoped `YEYING_WAREHOUSE_TOOL_TOKEN` 后，在单独进程运行 `cd backend && uv run orchestrator-outbox-worker`；修正永久错误后可用 `uv run orchestrator-outbox-worker --retry-failed --once` 重新排队。未配置凭据时 worker 拒绝启动，不影响控制面。
-- 应用生命周期执行器是独立 worker：只有在完成 Node runtime 凭证、`NODE_TRUSTED_PUBLISHER_KEYS`、Docker Compose v2、应用配置权限和反向代理评审后，显式设置 `HUB_RUNTIME_EXECUTOR_ENABLED=true`，再运行 `cd backend && uv run orchestrator-runtime-worker`。Docker Compose 仅用于启动/停止被管理的应用容器，不用于启动 Orchestrator 控制面。worker 只接受精确 SemVer，验证 Node 返回的 checksum、release digest、Ed25519 签名和 runtime 安全子集，然后生成受限 Compose；不会直接执行发布者提交的 Compose 或任意 shell。当前 host port 仍为 release 静态端口，单节点多 Project 调度和租户路由尚未完成。
+- 生产数据库首次启用前：在 `backend/.env` 设置 `HUB_DATABASE_URL`，执行 `backend/bin/orchestrator migrate`，再按[运行时数据结构与迁移说明](../architecture/data-structure.md)的停写、备份和空库导入步骤迁移旧 JSON。
+- Warehouse 归档是独立 worker：配置 `YEYING_WAREHOUSE_URL` 和短期 scoped `YEYING_WAREHOUSE_TOOL_TOKEN` 后，在单独进程运行 `backend/bin/orchestrator-outbox-worker`；修正永久错误后可用 `backend/bin/orchestrator-outbox-worker --retry-failed --once` 重新排队。未配置凭据时 worker 拒绝启动，不影响控制面。
+- 应用生命周期执行器是独立 worker：只有在完成 Node runtime 凭证、`NODE_TRUSTED_PUBLISHER_KEYS`、Docker Compose v2、应用配置权限和反向代理评审后，显式设置 `HUB_RUNTIME_EXECUTOR_ENABLED=true`，再运行 `backend/bin/orchestrator-runtime-worker`。Docker Compose 仅用于启动/停止被管理的应用容器，不用于启动 Orchestrator 控制面。worker 只接受精确 SemVer，验证 Node 返回的 checksum、release digest、Ed25519 签名和 runtime 安全子集，然后生成受限 Compose；不会直接执行发布者提交的 Compose 或任意 shell。当前 host port 仍为 release 静态端口，单节点多 Project 调度和租户路由尚未完成。
 - `runtime/`：控制面状态、日志和托管智能体实例数据；不要作为源码清理。
 - `runtime/instances/<id>/workspace/`：控制面为每个实例生成的独立工作区。
 - `runtime/applications/<owner-hash>/<app-id>/`：已验证 release、生成的 Compose 和回滚材料；`runtime/app-config/<owner-hash>/<app-id>.json` 是节点本地 `0600` 配置，不提交 Git、不写任务 payload。
@@ -160,7 +171,7 @@ NODE_REGISTRY_URL=https://node.example.com
 NODE_RUNTIME_INSTANCE_ID=<Node Runtime Agent instance id>
 NODE_RUNTIME_AGENT_ID=orchestrator
 NODE_RUNTIME_TOKEN=<Node Runtime Agent 原始 token>
-NODE_TRUSTED_PUBLISHER_KEYS={"publisher-key-id":"-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"}
+NODE_TRUSTED_PUBLISHER_KEYS='{"publisher-key-id":"-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"}'
 HUB_APPLICATIONS_DIR=/var/lib/orchestrator/applications
 HUB_APPLICATION_CONFIG_DIR=/var/lib/orchestrator/app-config
 HUB_APPLICATION_PUBLIC_BASE_URL=https://apps.example.com
@@ -170,7 +181,7 @@ HUB_APPLICATION_PUBLIC_BASE_URL=https://apps.example.com
 
 ```bash
 PROJECT_INSTANCE_ID=project-local
-OWNER_HASH=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:24])' "$PROJECT_INSTANCE_ID")
+OWNER_HASH=$(printf %s "$PROJECT_INSTANCE_ID" | openssl dgst -sha256 | awk '{print substr($NF,1,24)}')
 install -d -m 700 "$HUB_APPLICATION_CONFIG_DIR/$OWNER_HASH"
 chmod 600 "$HUB_APPLICATION_CONFIG_DIR/$OWNER_HASH/ai.json"
 ```

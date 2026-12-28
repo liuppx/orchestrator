@@ -239,3 +239,9 @@ agents/custom/trader/config/strategies.yaml
 # YeYing Project local task state
 /.project/
 .playwright-cli
+
+# Rust service distribution and Machine Hub journal
+/backend/bin/
+/backend/*.sqlite3
+/backend/*.sqlite3-*
+/backend/*.sqlite3.lock
