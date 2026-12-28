@@ -11,16 +11,15 @@ for command_name in npm cargo; do command -v "$command_name" >/dev/null 2>&1 || 
 package_make_root orchestrator-service
 # Export tracked sources only. A clean checkout can still contain an ignored
 # backend/.env, local machine credentials, schedules or agent workspaces.
-git -C "$PACKAGE_ROOT_DIR" archive "$PACKAGE_COMMIT" agents backend/.env.template backend/operations.toml.template deploy | tar -xf - -C "$PACKAGE_DIR"
+git -C "$PACKAGE_ROOT_DIR" archive "$PACKAGE_COMMIT" agents backend/.env.template backend/operations.toml.template deploy scripts | tar -xf - -C "$PACKAGE_DIR"
 mkdir -p "$PACKAGE_DIR/backend/bin"
 for name in orchestrator orchestrator-machine-hub orchestrator-runtime-worker orchestrator-outbox-worker orchestrator-init-db orchestrator-import-runtime-json; do
   install -m 755 "$PACKAGE_ROOT_DIR/backend/target/release/$name" "$PACKAGE_DIR/backend/bin/$name"
 done
-if [[ -d "$PACKAGE_ROOT_DIR/tests/smoke" ]]; then
-  mkdir -p "$PACKAGE_DIR/tests"
-  cp -R "$PACKAGE_ROOT_DIR/tests/smoke" "$PACKAGE_DIR/tests/smoke"
+find "$PACKAGE_DIR/scripts" -type f -name '*.sh' -exec chmod 0755 {} +
+if find "$PACKAGE_DIR" \( -name runtime -o -name .env -o -name .venv \) -print -quit | grep -q .; then
+  package_fail 'service package contains local configuration or state'
 fi
-package_copy_scripts "$PACKAGE_DIR/scripts"
 package_strip_build_files "$PACKAGE_DIR"
 package_finish_artifact service orchestrator
 

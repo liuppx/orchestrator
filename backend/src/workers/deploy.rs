@@ -35,18 +35,20 @@ impl Worker {
         ensure!(valid_id(name), "INVALID_RELEASE_DIR");
         let dir = root.join(name);
         ensure!(!dir.is_symlink(), "INVALID_DIRECTORY");
+        let bundle = self.verify_directory(&dir, app, current)?;
+        Ok((dir, bundle))
+    }
+    fn verify_directory(&self, dir: &Path, app: &str, current: &V) -> A<V> {
         let mut data = db::read(&dir.join("release.json"), V::Null)?;
+        ensure!(data.is_object(), "INVALID_RELEASE_STORAGE");
         data["files"] = json!({});
-        restore(&dir, &mut data["files"], &dir)?;
-        Ok((
-            dir,
-            self.verify(
-                &data,
-                app,
-                text(&current["version"]),
-                current["release_digest"].as_str(),
-            )?,
-        ))
+        restore(dir, &mut data["files"], dir)?;
+        self.verify(
+            &data,
+            app,
+            text(&current["version"]),
+            current["release_digest"].as_str(),
+        )
     }
     fn configure(&self, dir: &Path, owner: &str, bundle: &V) -> A<()> {
         let r = &bundle["runtime"];
@@ -103,6 +105,8 @@ impl Worker {
         let mut cmd = machine::clean("docker");
         cmd.current_dir(dir).args([
             "compose",
+            "--env-file",
+            "/dev/null",
             "--project-name",
             project,
             "--file",
@@ -213,6 +217,7 @@ impl Worker {
                 write_private(&tmp.path().join(k), text(v).as_bytes())?
             }
             db::save(&tmp.path().join("release.json"), &current)?;
+            self.verify_directory(tmp.path(), app, &current)?;
             fs::rename(tmp.path(), &dir)?;
         } else {
             self.previous(&root, app, &current)?;

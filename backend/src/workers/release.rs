@@ -176,9 +176,23 @@ fn compose(r: &V, source: &str) -> A<V> {
         "INVALID_COMPOSE"
     );
     // Generate a closed set of fields. Never execute publisher-supplied YAML.
-    Ok(
-        json!({"services":{(name):{"image":r["image"],"env_file":["runtime.env"],"ports":ports,"restart":"unless-stopped"}}}),
-    )
+    Ok(json!({
+        "services": {
+            (name): {
+                "image": r["image"],
+                "env_file": ["runtime.env"],
+                "ports": ports,
+                "read_only": true,
+                "cap_drop": ["ALL"],
+                "security_opt": ["no-new-privileges:true"],
+                "pids_limit": 256,
+                "mem_limit": "512m",
+                "cpus": 1.0,
+                "tmpfs": ["/tmp"],
+                "restart": "unless-stopped"
+            }
+        }
+    }))
 }
 impl Worker {
     pub(super) fn verify(&self, data: &V, app: &str, ver: &str, expected: Option<&str>) -> A<V> {
@@ -203,6 +217,7 @@ impl Worker {
                     && !k.split('/').any(|s| matches!(
                         s,
                         "" | "."
+                            | ".env"
                             | ".."
                             | "release.json"
                             | "runtime.compose.yaml"
@@ -431,7 +446,15 @@ mod tests {
         let source =
             format!("services:\n  app:\n    image: {image}\n    ports: ['127.0.0.1:8081:80']\n");
         let result = compose(&r, &source).unwrap();
-        assert_eq!(result["services"]["app"]["env_file"][0], "runtime.env");
+        let service = &result["services"]["app"];
+        assert_eq!(service["env_file"], json!(["runtime.env"]));
+        assert_eq!(service["read_only"], true);
+        assert_eq!(service["cap_drop"], json!(["ALL"]));
+        assert_eq!(service["security_opt"], json!(["no-new-privileges:true"]));
+        assert_eq!(service["pids_limit"], 256);
+        assert_eq!(service["mem_limit"], "512m");
+        assert_eq!(service["cpus"], 1.0);
+        assert_eq!(service["tmpfs"], json!(["/tmp"]));
         for bad in [
             "    volumes: []",
             "    privileged: true",

@@ -1,5 +1,15 @@
 use super::*;
-pub async fn open(path: &Path, hub: &str) -> A<(fs::File, Conn)> {
+
+pub(super) struct JournalLock(fs::File);
+
+impl Drop for JournalLock {
+    fn drop(&mut self) {
+        // Do not wait for the last inherited descriptor to close after a fork.
+        let _ = self.0.unlock();
+    }
+}
+
+pub(super) async fn open(path: &Path, hub: &str) -> A<(JournalLock, Conn)> {
     fs::create_dir_all(path.parent().unwrap())?;
     let lock = fs::OpenOptions::new()
         .create(true)
@@ -7,6 +17,7 @@ pub async fn open(path: &Path, hub: &str) -> A<(fs::File, Conn)> {
         .mode(0o600)
         .open(format!("{}.lock", path.display()))?;
     lock.try_lock()?;
+    let lock = JournalLock(lock);
     fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -200,7 +211,8 @@ mod tests {
             run_event(&mut db, &rid, "running", &V::Null).await.unwrap();
             db.close().await.unwrap();
         }
-        assert!(open(&file, "machine-b").await.is_err());
+        let error = open(&file, "machine-b").await.err().unwrap();
+        assert_eq!(error.to_string(), "journal belongs to another Hub");
         for _ in 0..2 {
             let (_guard, mut db) = open(&file, "machine-a").await.unwrap();
             let events: Vec<String> = scalar(
