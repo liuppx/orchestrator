@@ -2,6 +2,8 @@
 
 本文用 Machine Hub 纳管一台 Linux 生产机上的服务和本机脚本。它通过 HTTPS 主动连接 Orchestrator Backend。Backend 不需要 SSH 入站，不需要 Docker，也不保存机器的 service PID、脚本输出或环境变量。
 
+本文只说明当前可执行的接入和运维步骤。Machine、Hub Installation、服务 Adapter 以及控制台命令闭环的目标架构见[生产机器控制面详细设计](../architecture/生产机器控制面设计.md)。
+
 ## 当前能力边界
 
 - 机器列表由 Backend 的 HUB_MACHINE_OPERATORS 完整钱包地址 allowlist 控制。未列出的账户看不到机器。

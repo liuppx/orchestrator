@@ -1,6 +1,6 @@
 # Orchestrator 控制面能力与接口
 
-本文概述当前交付的控制面能力、主要 API 和生产边界。产品定位与领域关系见[系统架构](system-architecture.md)，关键术语见[核心概念](核心概念.md)，底层设计见[控制面技术设计](control-plane-design.md)。
+本文概述当前交付的控制面能力、主要 API 和生产边界。产品定位与领域关系见[系统架构](system-architecture.md)，生产机器与 Hub 的端到端目标架构见[生产机器控制面详细设计](生产机器控制面设计.md)，关键术语见[核心概念](核心概念.md)。[控制面技术设计](control-plane-design.md)保留 2026-10-31 的历史快照。
 
 ## 当前实现
 
@@ -12,7 +12,7 @@
 - Node Registry 的签名 `AgentRuntime` 制品可由生命周期 worker 验签后转成经过 schema 校验的 Hub 命令，安装到匹配 Runtime Adapter 的目标机器。现有 Compose 社区应用继续走受限的单节点部署链。
 - PostgreSQL 保存控制面对象、任务状态、事件和审计元数据。Hub 本地状态与 Runtime 工作目录保存在各自的持久化路径。
 
-功能细节和安全约束以[控制面技术设计](control-plane-design.md)、[机器运维接入手册](../operations/machine-operations.md)及其对应代码和测试为准。
+功能细节和安全约束以[生产机器控制面详细设计](生产机器控制面设计.md)、[机器运维接入手册](../operations/machine-operations.md)及其对应代码和测试为准。
 
 ## 尚未完成的生产能力
 

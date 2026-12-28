@@ -5,6 +5,7 @@
 ## 推荐阅读路径
 
 - 初次了解产品时，先读[系统架构与产品边界](architecture/system-architecture.md)，再读[控制面能力与接口](architecture/control-plane-overview.md)确认当前交付范围。
+- 了解生产机器、Hub、本机服务和控制台如何形成控制闭环时，阅读[生产机器控制面详细设计](architecture/生产机器控制面设计.md)。
 - 接入机器、管理服务或执行计划任务时，按[机器运维接入手册](operations/machine-operations.md)完成授权和节点配置，再按[Machine Hub staging 验收清单](operations/hub-staging-acceptance.md)验证。生产启停、升级和 worker 操作见[部署与运维](operations/deployment.md)。
 - 开发控制面或排查持久化时，阅读[数据结构与保留边界](architecture/data-structure.md)和[Hub 架构决策](architecture/hub-architecture-adr.md)。[控制面技术设计](architecture/control-plane-design.md)保留 2026-10-31 的历史快照，用于理解设计背景。Hub v1 的机器可读契约在[协议 JSON Schema](protocols/hub-v1.schema.json)。
 - 对接 YeYing Project 和 Node Registry 时，阅读[Project 应用生命周期集成](integrations/node-runtime-protocol.md)。市场制品与异构 Runtime 的设计和实现进度见[市场部署记录](integrations/marketplace-runtime-deployment.md)，其中 Project 侧流程、真实 Node Registry 联调和生产多机验收仍待完成。
@@ -23,6 +24,7 @@
 
 - [核心概念](architecture/核心概念.md)
 - [系统架构与产品边界](architecture/system-architecture.md)
+- [生产机器控制面详细设计](architecture/生产机器控制面设计.md)
 - [控制面能力与接口](architecture/control-plane-overview.md)
 - [控制面技术设计历史快照（2026-10-31）](architecture/control-plane-design.md)
 - [数据结构与保留边界](architecture/data-structure.md)

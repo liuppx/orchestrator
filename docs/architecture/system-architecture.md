@@ -1,10 +1,12 @@
 # Orchestrator 产品定位与领域架构
 
-更新于 2026-12-27，面向在自有机器上运行服务、脚本任务和 Agent 的社区与小型平台团队。
+更新于 2026-12-28，面向在自有机器上运行服务、脚本任务和 Agent 的社区与小型平台团队。
 
 ## 产品定位
 
-Orchestrator 是自有机器上的服务、任务和 Agent 运行时控制面。值班人员从目标机器进入，核对当前版本、服务状态和任务计划，执行授权操作，再查看实际结果。Agent 是其中一类工作负载，MCP 是 Agent 可调用工具的连接协议。
+Orchestrator 是自有机器上的服务、任务和 Agent 运行时控制面。值班人员从中心 Web 控制台选择目标机器，核对其服务版本、运行状态和任务计划，执行授权操作，再查看机器侧的实际结果。Agent 是其中一类工作负载，MCP 是 Agent 可调用工具的连接协议。
+
+生产机器的目标控制链是“控制台 → 中心 Backend → 每台机器上的 Hub → 本机服务适配器 → 机器上的服务”，结果沿 Hub 与 Backend 返回控制台。Web 不连接生产机器。Machine Hub 主动建立出站连接，Backend 将用户请求持久化为有权限、期限和审计信息的命令，再由 Hub 在本机验证能力并执行。普通服务默认不需要建立公网连接或安装独立的服务端 Agent。详细模块边界、信息模型、连接和失败处理见[生产机器控制面详细设计](生产机器控制面设计.md)。
 
 首批生产试点走[机器运维接入流程](../operations/machine-operations.md)。机器上的 YeYing 服务和定时脚本由本地清单登记。Backend 按机器授权完整钱包地址，Machine Hub 在本机执行操作。Agent 实例仍按原有 owner 管理。两种授权互相独立。
 
@@ -24,13 +26,14 @@ Web Workbench -> Backend / Control Plane
 
 - **Backend / Control Plane**：中心工作台和 API，管理身份/权限、Hub、实例目录、期望状态、命令、观测状态、事件、审计和调度策略。
 - **Machine Hub**：安装在每台受管机器上的常驻服务，主动连接 Backend，负责本机 Runtime 发现、Adapter 调用、状态采集和离线事件缓存。Hub 不是 Browser 或 Backend 上的一个页面。
-- **Runtime Node / Machine Hub**：在不同领域中建模的机器与其本机常驻控制程序。Hub 凭机器凭证主动连接 Backend、报告心跳和 inventory、轮询类型化命令，并把机器本地状态与未回传事件持久化。
+- **Machine / Hub Installation**：受管机器与安装在其上的常驻 Hub 是两个相连对象。Machine 是用户在工作台选择的主机对象，Hub Installation 是该机器上的控制代理进程及其凭证、版本和连接状态。每台受管机器默认一个活动 Hub。
+- **Runtime Node**：Node Registry 或应用生命周期流程中的运行节点领域对象。它可能映射到某台 Machine，但不与 Machine Hub 进程等同。机器控制通信由 Hub 协议负责。
 - **Runtime Provider**：Runtime API 返回给控制台的 Agent Runtime 能力目录。机器管理 Adapter 不显示成 Agent Provider。
 - **Runtime Adapter**：运行在 Hub 内、面向 Agent Runtime 或系统运维的显式适配器和能力集合。Codex CLI、Claude Code CLI、OpenClaw 和 YeYing Operations 由不同 Adapter 管理。
 - **YeYing Node / Node Registry**：社区应用制品的登记、审核、版本、签名和下载服务，不是 Agent Runtime 的运行主机。
 - **Model Provider**：OpenAI、Anthropic 等推理服务及其凭证，与 Runtime Provider/Runtime 类型分开建模。
-- **Runtime Instance**：某个 Runtime Node 上具有独立配置、目录、资源和生命周期的运行时实例。
-- **Workload**：登记在机器上、可由本机 Adapter 检查和执行的服务或任务，包括 Agent Runtime 实例及业务服务。
+- **Runtime Instance**：受管机器上的 Agent Runtime 具体实例，拥有独立配置、目录、资源和生命周期。当前数据模型通过 Runtime Node 表示运行节点；目标模型应明确 Runtime Node 与 Machine 的映射关系。
+- **Workload**：登记在机器上、可由本机 Adapter 检查和执行的服务或任务，包括 Agent Runtime 实例及业务服务。Hub 通过主机服务管理器、健康接口、显式清单或受限本地 Agent 适配工作负载。
 - **Tool / MCP Server**：Agent 在运行期调用的外部能力。Orchestrator 可以登记其配置引用，但 MCP Server 本身不是 Runtime Provider。
 - **Lifecycle Task**：部署、升级、启停和卸载等异步操作的请求、租约、重试与结果。
 - **Runtime Event / Audit Event**：状态观测、操作者动作和执行结果的时间序列证据。
