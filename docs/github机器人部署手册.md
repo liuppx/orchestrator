@@ -4,9 +4,9 @@
 
 当前请直接看：
 
-- `agents/openclaw/issuer/docs/部署手册.md`
-- `agents/openclaw/issuer/docs/使用手册.md`
+- [Issuer 部署手册](../agents/openclaw/issuer/docs/部署手册.md)
+- [Issuer 使用手册](../agents/openclaw/issuer/docs/使用手册.md)
 
 如果你准备部署到 `/opt/deploy/issuer`，优先阅读：
 
-- `agents/openclaw/issuer/docs/部署手册.md`
+- [Issuer 部署手册](../agents/openclaw/issuer/docs/部署手册.md)

@@ -1,18 +1,27 @@
-# 设计：市场驱动的异构 Agent 实例部署（服务 / 定时任务）
+# 市场制品与异构 Runtime 集成设计和实现记录（服务 / 定时任务）
 
-- 状态：提案（Draft）；尚未实现，不代表已交付能力
-- 日期：2026-11-04
+- 状态：Backend 与 Hub 的 AgentRuntime 制品链路、CLI 任务及多 Hub 放置已有实现，Project 操作流程、真实 Node Registry 联调和生产多机验收仍待完成
+- 设计起始日期：2026-11-04；实现状态核对：2026-12-28
 - 范围：从社区市场（YeYing Node Registry）部署 Codex / Claude Code / OpenClaw 等异构 Agent 实例，支持"常驻服务"与"定时任务"两种部署形态，并在 Orchestrator 控制面统一管理
-- 关联：[产品定位与领域架构](product-architecture.md)、[Hub 架构 ADR](hub-architecture-adr.md)、[Agent Runtime Protocol](agent-runtime-design.md)、[运行时数据规划](runtime-data.md)
+- 关联：[系统架构](../architecture/system-architecture.md)、[Hub 架构决策](../architecture/hub-architecture-adr.md)、[Project 应用生命周期集成](./node-runtime-protocol.md)、[数据结构与保留边界](../architecture/data-structure.md)
 
-## 1. 背景与动机
 
-现有仓库已经把"异构 Agent Runtime 控制面"写成北极星目标，并点名 Codex CLI、Claude Code CLI、OpenClaw。但当前实现只覆盖了目标的一小部分，且存在两条**互不相通的执行链**：
+## 当前状态
+
+Backend 能从签名 `AgentRuntime` 制品构造类型化 Hub 创建命令，覆盖 Codex、Claude Code 和 OpenClaw 支持的制品形态。目标 Hub 必须在线并申报对应 Adapter，多台合格 Hub 需要显式选择。创建、升级和卸载路径已有单元测试及 Hub 客户端集成测试。
+
+这不构成外部市场的一键部署验收。Project 侧完整产品操作流程、真实 Node Registry 联调、跨机器 staging 和生产恢复演练仍未完成。CLI Adapter 支持受限的一次性任务，OpenClaw 与 CLI 的生命周期和能力并不相同。
+
+本文起始于 2026-11-04 的方案，后续各阶段记录包含当时的实现进度。首节中的“现状与差距”是方案编写时的历史快照，不代表当前状态。
+
+## 1. 背景与动机（方案编写时的状态）
+
+现有仓库已经把"异构 Agent Runtime 控制面"写成北极星目标，并点名 Codex CLI、Claude Code CLI、OpenClaw。但当前实现只覆盖了目标的一小部分，且存在当时两条**互不相通的执行链**：
 
 - **链 A（市场应用）**：`Project → Control Plane → lifecycle_worker → Node Registry 签名制品 → 受限 Docker Compose`。只会部署 Compose 服务，不理解"codex/claude 这类 CLI 实例"。
 - **链 B（Runtime 命令）**：`Web → Backend → Hub Command → OpenClaw Adapter → 本机进程`。只有 OpenClaw 一个真实 Adapter。
 
-两条链在现有文档中被刻意分开（见 `agent-runtime-design.md` 开头）。本设计的目标是在**不破坏这条安全边界**的前提下，把用户视角的一句话需求落地：
+两条链在现有文档中被刻意分开（见[Project 应用生命周期集成](./node-runtime-protocol.md)）。本设计的目标是在**不破坏这条安全边界**的前提下，把用户视角的一句话需求落地：
 
 > 从市场选一个 Codex / Claude / OpenClaw 制品 → 部署成**服务**或**定时任务** → 在 Orchestrator 中心统一管理（期望/观测状态、日志、审计、重试）。
 
@@ -21,7 +30,7 @@
 | 用户设想 | 仓库现状 | 差距 |
 |---|---|---|
 | 结合 marketplace 部署 | `node_registry.py`：Ed25519 验签、checksum、release digest、受限 Compose、单节点升级回滚 | 市场只产出 Docker Compose 应用，不产出 Runtime 实例 |
-| Codex / Claude / OpenClaw 异构实例 | 仅 OpenClaw 有真 Hub Adapter；`adapters/factory.py` 只有 `trader`/`messenger`（业务应用工作台，非 runtime adapter） | Codex / Claude Adapter 完全未动（ADR 阶段 4） |
+| Codex / Claude / OpenClaw 异构实例 | 方案编写时仅 OpenClaw 有真实 Hub Adapter；`trader`/`messenger` 是业务应用工作台，不是 Runtime Adapter | 方案编写时 Codex / Claude Adapter 未实现 |
 | 部署成**服务** | OpenClaw 常驻进程；Compose loopback service | 单机、静态端口、无多租户路由 |
 | 部署成**定时任务** | 不存在（全仓库无 cron/schedule 概念） | 整个"定时"维度空白 |
 | 在 Orchestrator 管理 | 控制面 + Web + PostgreSQL 持久化 | 单机、无组织/RBAC、Hub 无守护进程安装 |
@@ -45,7 +54,7 @@
 
 ## 3. 领域模型变更
 
-在现有对象关系（见 product-architecture.md）基础上，对 **Runtime Instance** 增加部署形态维度：
+在现有对象关系（见[系统架构](../architecture/system-architecture.md)）基础上，对 **Runtime Instance** 增加部署形态维度：
 
 ```text
 Runtime Instance
@@ -74,7 +83,7 @@ ScheduledRun
 └── command_id                        # 对应下发的 Hub run-once 命令
 ```
 
-这是对 Temporal 式"可恢复任务"的借鉴（见 product-architecture 市场参考），但保持单节点首期边界：持久化、幂等、lease、重试，不假设跨进程 exactly-once。
+这是对 Temporal 式"可恢复任务"的借鉴（见[系统架构中的市场参考](../architecture/system-architecture.md)），但保持单节点首期边界：持久化、幂等、lease、重试，不假设跨进程 exactly-once。
 
 ## 4. 协议变更（Hub Protocol v1，additive 修订）
 
@@ -148,7 +157,7 @@ class HubCommandOperation(StrEnum):
 - `lifecycle_worker` 分流：当制品是 Compose 应用时沿用现有受限 Compose 部署；当制品声明为 runtime 实例时，转换为对应 Hub Adapter 的 typed `create_instance`（并按形态附带 schedule）。
 - 统一任务与审计：区分"Node Registry 社区应用生命周期任务"与"Runtime 命令"，再统一幂等、超时、重试、回滚、审计、告警策略（对应 product-architecture 重构阶段 4）。
 - 市场安装请求仍需指定已发布 SemVer（Node API 不支持 `latest`）。
-- 实现进度：**阶段 D 已完成（Backend / worker 层面）**——`runtime.json` 新增 `kind: "AgentRuntime"` 清单（`runtime_type`、`deployment_mode`、`schedule`、`task` 或 `openclaw`、`model`），与容器清单走**同一套** checksum / release digest / Ed25519 验签；agent 制品不得携带 `compose.yaml`（`AGENT_RELEASE_HAS_COMPOSE`）。`ReleaseVerifier` 在验签之后**直接用协议模型构造 typed 创建 payload**（`HubCliTaskCreatePayloadV1` / `HubOpenClawCreatePayloadV1`），制品因此无法表达 Hub 会拒绝的任何内容（bypass 模式、未知字段、secret）；OpenClaw 制品只允许 `whatsapp`（DingTalk 需要 client secret，secret 不属于签名公开包）。`RuntimeExecutor` 对 `VerifiedAgentRelease` 不碰 Docker：通过 `InstanceGateway` 协议（lifecycle worker 保持无数据库，由 `ControlPlaneClient` 调用新的 worker-token 内部 API `POST /api/v1/internal/runtime/instances` / `…/{id}/delete`，Backend 经 `MachineHubService` 下发 typed `create_instance` / `delete_instance` 命令并等待结果）创建实例；实例 id 按 `(runtime_type, app_id, owner)` 稳定，upgrade = 删旧定义 + 建新定义（Hub 保留 workspace 与运行日志），uninstall = 删除；容器制品不能原地替换 agent 安装（`RELEASE_KIND_CHANGED`）。`current.json` 记录 `instance_id` 与 `runtime`；失败报告对 agent 安装不再探活容器，并区分"旧定义已删、新建失败"（`previous_removed`）。内部 API 按 `instance_id` 幂等（worker 重试不会二次下发命令），Project 安装的实例归属 Project owner，不出现在无关钱包的控制台列表中。错误分类：`HUB_UNAVAILABLE`（503/传输失败，可重试）、`HUB_REJECTED`（409）、`HUB_COMMAND_FAILED`（502）、`INVALID_AGENT_RUNTIME`（400/422）、`INSTANCE_NOT_FOUND`（404）。测试：`backend/tests/test_agent_releases.py`（验签、不可表达性、签名纪律、执行器 install/upgrade/uninstall、网关错误分类）与 `test_public_auth_api.py::test_lifecycle_worker_turns_agent_artifacts_into_hub_instances`（worker token + 真实 Hub 客户端 + 假 `codex`）。尚未做：Project 侧 UI、真实 Node Registry 联调、多 Hub 放置（内部 API 使用 Backend 配置的单一 `HUB_ID`）。
+- 实现进度：**阶段 D 已完成（Backend / worker 层面）**——`runtime.json` 新增 `kind: "AgentRuntime"` 清单（`runtime_type`、`deployment_mode`、`schedule`、`task` 或 `openclaw`、`model`），与容器清单走**同一套** checksum / release digest / Ed25519 验签；agent 制品不得携带 `compose.yaml`（`AGENT_RELEASE_HAS_COMPOSE`）。`ReleaseVerifier` 在验签之后**直接用协议模型构造 typed 创建 payload**（`HubCliTaskCreatePayloadV1` / `HubOpenClawCreatePayloadV1`），制品因此无法表达 Hub 会拒绝的任何内容（bypass 模式、未知字段、secret）；OpenClaw 制品只允许 `whatsapp`（DingTalk 需要 client secret，secret 不属于签名公开包）。`RuntimeExecutor` 对 `VerifiedAgentRelease` 不碰 Docker：通过 `InstanceGateway` 协议（lifecycle worker 保持无数据库，由 `ControlPlaneClient` 调用新的 worker-token 内部 API `POST /api/v1/internal/runtime/instances` / `…/{id}/delete`，Backend 经 `MachineHubService` 下发 typed `create_instance` / `delete_instance` 命令并等待结果）创建实例；实例 id 按 `(runtime_type, app_id, owner)` 稳定，upgrade = 删旧定义 + 建新定义（Hub 保留 workspace 与运行日志），uninstall = 删除；容器制品不能原地替换 agent 安装（`RELEASE_KIND_CHANGED`）。`current.json` 记录 `instance_id` 与 `runtime`；失败报告对 agent 安装不再探活容器，并区分"旧定义已删、新建失败"（`previous_removed`）。内部 API 按 `instance_id` 幂等（worker 重试不会二次下发命令），Project 安装的实例归属 Project owner，不出现在无关钱包的控制台列表中。错误分类：`HUB_UNAVAILABLE`（503/传输失败，可重试）、`HUB_REJECTED`（409）、`HUB_COMMAND_FAILED`（502）、`INVALID_AGENT_RUNTIME`（400/422）、`INSTANCE_NOT_FOUND`（404）。测试：`backend/tests/test_agent_releases.py`（验签、不可表达性、签名纪律、执行器 install/upgrade/uninstall、网关错误分类）与 `test_public_auth_api.py::test_lifecycle_worker_turns_agent_artifacts_into_hub_instances`（worker token + 真实 Hub 客户端 + 假 `codex`）。尚未做：Project 侧完整 UI 流程、真实 Node Registry 联调和生产多机验收。多 Hub placement 已实现，worker 可通过 `HUB_WORKER_TARGET_HUB_ID` 固定落点。
 - 实现进度：**模型凭证注入已完成**——CLI 任务可携带模型供应商 API Key。Backend 用该 Hub 的 Fernet 密钥加密成 `model_api_key_envelope`（与 DingTalk secret 同一套 `HUB_COMMAND_ENCRYPTION_KEYS` 机制），明文永不进入命令、目录或日志；目录只记 `model_credential_configured` 布尔值。Hub 侧按**各 CLI 真实读取凭证的方式**注入（2026-11-05 本机实测）：**Codex 忽略 `OPENAI_API_KEY`**（实测报 "Missing bearer or basic authentication"），它只读 `$CODEX_HOME/auth.json`（`{"auth_mode":"apikey","OPENAI_API_KEY":…}`，0600），因此 adapter 为实例建**私有 `CODEX_HOME`**（`<instance>/codex-home/`，含 0600 的 `auth.json`，并复制机器 `config.toml` / `installation_id` 以保留供应商设置），不触碰机器自己的登录；**Claude 严格只读 `ANTHROPIC_API_KEY`**（实测会覆盖已存登录，无效 key 直接 401 而不回退），adapter 因此注入 `ANTHROPIC_API_KEY` 并清除 `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_BASE_URL`。未提供 key 时两个 adapter 都沿用机器现有登录（codex 不设 `CODEX_HOME`）。凭证存于实例私有的 `secrets/model_api_key`（0600，目录 0700），不进可读状态 JSON；摘要、stdout/stderr **和日志头部的 argv 行**都做脱敏——argv 行含提示词，实测这是唯一一条会漏出粘贴在提示词里的 key 的路径（测试抓出并修复）。
 - 实现进度：**多 Hub 放置已完成**——`MachineHubService` 的表、inventory、在线判定本就按 hub_id 建模，缺的只是"选目标机器"。新增 `select_placement_hub(runtime_type, requested_hub_id)`：显式指定的 Hub 必须在线且申报了该 runtime 的 Adapter（否则 409，分别报"未注册 / 未申报该 Adapter"），指定的 Hub 已注册但离线报 503；未指定时**恰好一台**合格 Hub 才自动选择，**多台合格时拒绝并列出候选**（409 "choose a target hub"），因为静默挑一台等于把工作放到任意机器上；无任何合格 Hub 时报 503 "Machine Hub is offline"（沿用原契约：离线与未注册对调用方的补救相同——让一台机器上线）。公开创建路由（OpenClaw / CLI 任务）与 worker 内部创建 API 都改走它，`settings.hub_id` 不再出现在任何放置路径；`RuntimeInstanceCreateRequest` / 内部 API 新增 `target_hub_id`，worker 可用 `HUB_WORKER_TARGET_HUB_ID` 固定市场安装的落点；Fernet 密钥按**目标** Hub 查找。providers 列表改为汇总所有在线 Hub 申报的 Adapter，并返回每个 runtime 的 `hub_ids`；Hub 列表返回 `runtime_types`。Web 创建面板新增"目标机器"下拉：只列申报了所选 runtime 的在线 Hub，仅一台时自动填入，多台时必填。测试 `backend/tests/test_multi_hub_placement.py` 用两台真实 Hub 客户端验证自动选择、歧义拒绝、显式放置落到正确机器、错误机器拒绝、未知 Hub 拒绝；为此把 API 测试 harness 抽成 `PublicApiHarness`（无测试的基类），避免子类重跑全部既有用例。注意：钱包的 `/runtime/hubs` 列表只含其拥有实例的机器（既有行为），放置候选以 providers 的 `hub_ids` 为准。
 
@@ -157,7 +166,7 @@ class HubCommandOperation(StrEnum):
 - PostgreSQL：实例形态、schedule、ScheduledRun、命令、事件、审计元数据（权威状态）。
 - Hub 本地 SQLite：inbox/outbox、事件 cursor、调度器触发记录（本机执行真相与离线缓存）。
 - Secret：仍由本机 secret store 解析受授权引用；run-once payload 不含明文；日志/事件/错误过滤凭证。
-- Warehouse / 向量库：仅异步归档与可重建的派生索引，不作权威状态源（沿用 runtime-data.md）。
+- Warehouse / 向量库：仅异步归档与可重建的派生索引，不作权威状态源（沿用[运行时数据结构](../architecture/data-structure.md)）。
 
 ## 7. 安全与权限
 
@@ -168,8 +177,8 @@ class HubCommandOperation(StrEnum):
 
 ## 8. 验收边界（在实现并验收前不得宣称）
 
-- 在阶段 C 完成前，不宣称"支持任意 runtime 纳管"；Codex/Claude 能力须逐项真实验证。
-- 在阶段 D 完成前，不宣称市场可一键部署异构 runtime 实例。
+- Codex、Claude Code 和 OpenClaw 已有具体 Adapter 能力，但这不代表支持任意 Runtime 纳管。能力边界以各 Adapter 声明和真实运行环境验证为准。
+- AgentRuntime 签名制品到 Hub 的 Backend/worker 链路已实现，但 Project 侧操作流程、真实 Node Registry 联调及生产多机部署未完成验收，因此暂不宣称外部市场端到端一键部署已交付。
 - 单节点首期：静态端口、单机执行；多 Project 端口预留、租户路由、公网反向代理、RBAC、多机验收仍是上线前事项（阶段 5，本设计不覆盖）。
 - 定时调度为 Hub 本地触发；不承诺跨机器集中调度或跨进程 exactly-once。
 

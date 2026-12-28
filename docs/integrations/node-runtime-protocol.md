@@ -1,6 +1,6 @@
-# Agent Runtime Protocol
+# YeYing Project 应用生命周期集成
 
-> 本文描述 YeYing Project 到 Orchestrator 的社区应用安装/升级/卸载协议，以及对应的单节点生命周期 worker。文中现存 Runtime Node 心跳和 Node Runtime Agent 都属于这条应用部署链路，不等同于 Backend 与每台机器 Hub 之间的 Runtime 控制协议；Hub 的目标架构和协议边界见[Hub 架构 ADR](hub-architecture-adr.md)。两类任务可能最终由同一台机器上的 Hub 执行，但身份、命令模型和能力验收需分别定义。
+> 本文描述 YeYing Project 到 Orchestrator 的社区应用安装、升级和卸载集成。普通 Compose 应用由生命周期 worker 在其受限单节点执行链处理；签名 `AgentRuntime` 制品经 Backend internal API 转成目标 Hub 的类型化命令。Runtime Node 心跳接口与 Hub 命令协议是不同边界，心跳本身不用于远程执行。Hub 的协议和能力边界见[Hub 架构决策](../architecture/hub-architecture-adr.md)。
 
 ## 1. 架构定位
 
@@ -11,7 +11,7 @@ Project -> Orchestrator Control Plane -> Lifecycle Worker -> Runtime Node -> Run
 Lifecycle Worker -> YeYing Node Registry -> signed release artifacts
 ```
 
-当前生命周期 worker 与 Runtime 实例都在控制服务所在主机；跨主机 Runtime Node 目前只有心跳接收能力，图中的远端执行关系是目标架构，不是已交付能力。
+普通 Compose 应用 worker 仍是单节点首期能力。AgentRuntime 制品可以通过 Backend internal API 请求指定的在线 Hub 创建实例。Runtime Node 心跳接收端仍不承担远程命令执行或 Hub placement。
 
 - Project 是业务系统，只负责项目、任务、文件、成员权限和业务上下文。
 - Orchestrator 是运行控制面，负责智能体实例、工具装配、安装、升级、失败回滚、卸载、健康检查和运行诊断。
@@ -50,7 +50,7 @@ Runtime Node 通过单独的节点级 Bearer 凭证上报其 Node Agent 版本�
 
 心跳存入 PostgreSQL 的 `runtime_nodes` 表及其 `capacity` JSON 字段。在线状态由服务端当前时间与 `last_seen_at` 计算，`HUB_RUNTIME_NODE_OFFLINE_AFTER_SECONDS` 默认 90 秒；未收到心跳的历史本机节点为 `unknown`。实例元数据写入不会伪造或刷新节点心跳。
 
-当前仓库只提供服务端接收端，没有交付独立 Node Agent 心跳客户端、节点管理 UI、凭证自动签发/撤销，也没有通过心跳接口执行远端 Runtime 的启停或部署。该清单暂不接入普通用户控制台，因为组织/RBAC 隔离尚未实现。生产的跨主机心跳须使用 HTTPS、受控网络和环境注入的随机凭证。
+Runtime Node 心跳 API 目前仍是服务端接收端，没有配套的独立 Node Agent 心跳客户端、节点管理 UI 或自动凭证签发/撤销。该接口不执行远端 Runtime 的启停或部署，AgentRuntime 的 Hub placement 走独立的 Backend 内部 API。该清单暂不接入普通用户控制台，因为组织/RBAC 隔离尚未实现。生产的跨主机心跳须使用 HTTPS、受控网络和环境注入的随机凭证。
 
 兼容入口：
 
@@ -92,9 +92,9 @@ JSON 文件模式下，该文件记录：
 - `tasks`：安装、升级、卸载任务。
 - `hooks`：Project 用户生命周期事件。
 
-线上 PostgreSQL 模式下，任务领取、状态转换、租约、幂等和 retry schedule 由 Orchestrator 的数据库层事务化保存；JSON 仅用于本地兼容，不应扩展为线上任务队列。SQLite 仅可作为单机开发/测试适配器，并与 PostgreSQL 使用同一 schema 和迁移契约。迁移与备份边界见 [`runtime-data.md`](runtime-data.md)。
+线上 PostgreSQL 模式下，任务领取、状态转换、租约、幂等和 retry schedule 由 Orchestrator 的数据库层事务化保存；JSON 仅用于本地兼容，不应扩展为线上任务队列。SQLite 仅可作为单机开发/测试适配器，并与 PostgreSQL 使用同一 schema 和迁移契约。迁移与备份边界见 [运行时数据结构与迁移说明](../architecture/data-structure.md)。
 
-Warehouse 只承接按对象组织的异步归档和产物，不保存 installed/task/hook 业务状态；向量数据库只可保存从已脱敏对象派生、可以重建的语义索引。详细分类、边界和迁移步骤见 [`runtime-data.md`](runtime-data.md)。
+Warehouse 只承接按对象组织的异步归档和产物，不保存 installed/task/hook 业务状态；向量数据库只可保存从已脱敏对象派生、可以重建的语义索引。详细分类、边界和迁移步骤见 [运行时数据结构与迁移说明](../architecture/data-structure.md)。
 
 ## 4. Runtime Worker 到 YeYing Node Registry
 

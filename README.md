@@ -34,16 +34,11 @@ cd web
 npm run dev
 ```
 
-打开 <http://127.0.0.1:5174/>。前端开发服务器会将 `/api` 请求代理到后端 `http://127.0.0.1:3900`。退出时分别在两个终端按 `Ctrl+C`。生产启停、打包和后台 worker 运维见[生产部署与运维](docs/operations.md)。
+打开 <http://127.0.0.1:5174/>。前端开发服务器会将 `/api` 请求代理到后端 `http://127.0.0.1:3900`。退出时分别在两个终端按 `Ctrl+C`。生产启停、打包和后台 worker 运维见[生产部署与运维](./docs/operations/deployment.md)。
 
 ## 文档
 
-- [Orchestrator 控制面说明](docs/orchestrator.md)
-- [生产部署与运维](docs/operations.md)
-- [首台机器和服务接入](docs/machine-operations.md)
-- [运行时数据规划](docs/runtime-data.md)
-- [配置说明](docs/configuration.md)
-- [仓库目录结构](docs/repository-layout.md)
-- [控制面详细设计](docs/orchestrator-control-plane-detailed-design.md)
-- [Backend + Hub 架构决策](docs/hub-architecture-adr.md)
-- [市场驱动的异构 Agent 实例部署设计（提案）](docs/marketplace-runtime-deployment-design.md)
+- [文档入口与阅读路径](./docs/README.md)
+- [Orchestrator 核心概念](./docs/architecture/核心概念.md)
+
+产品架构、当前能力、集成协议和生产运维文档按读者任务整理在 [docs/README.md](./docs/README.md)。

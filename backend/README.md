@@ -11,7 +11,7 @@ test -f backend/.env || cp backend/.env.template backend/.env
 bash scripts/starter.sh start
 ```
 
-The control plane runs as a native Python process managed by `scripts/starter.sh`; Docker is not used to start Orchestrator. See the [root README](../README.md) for local web UI startup and [operations docs](../docs/operations.md) for deployment. Stop it with `bash scripts/starter.sh stop`.
+The control plane runs as a native Python process managed by `scripts/starter.sh`; Docker is not used to start Orchestrator. See the [root README](../README.md) for local web UI startup and [operations docs](../docs/operations/deployment.md) for deployment. Stop it with `bash scripts/starter.sh stop`.
 
 Use `backend/.env` for both local and production service configuration, with values appropriate to each environment. For PostgreSQL, set `HUB_DATABASE_URL` there and apply the versioned schema before starting the service:
 
@@ -19,7 +19,7 @@ Use `backend/.env` for both local and production service configuration, with val
 (cd backend && uv run alembic upgrade head)
 ```
 
-The database mode stores control-plane metadata and task state. OpenClaw profiles, active workspaces, logs, and other process-local files remain on the configured node volumes. See [runtime data planning](../docs/runtime-data.md) for the migration and backup boundary.
+The database mode stores control-plane metadata and task state. OpenClaw profiles, active workspaces, logs, and other process-local files remain on the configured node volumes. See [runtime data planning](../docs/architecture/data-structure.md) for the migration and backup boundary.
 
 When Warehouse archiving is configured with `YEYING_WAREHOUSE_URL` and a short-lived scoped `YEYING_WAREHOUSE_TOOL_TOKEN`, run the outbox worker separately:
 

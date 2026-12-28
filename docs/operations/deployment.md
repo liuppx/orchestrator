@@ -1,6 +1,6 @@
 # 部署与运维
 
-本文记录生产环境配置、构建、启停和检查流程。接入现有机器、YeYing 服务和脚本任务，请按[机器运维试点](machine-operations.md)执行。建议先上报只读清单，再逐项开放操作。仓库根目录的 README 只保留本地快速开始。
+本文记录生产环境配置、构建、启停和检查流程。接入现有机器、YeYing 服务和脚本任务，请按[机器运维试点](./machine-operations.md)执行。建议先上报只读清单，再逐项开放操作。仓库根目录的 README 只保留本地快速开始。
 
 ## 配置
 
@@ -43,7 +43,7 @@ bash scripts/starter.sh stop
 
 ## Machine Hub 协议联调
 
-Hub 客户端提供模拟 Adapter 和 OpenClaw typed Adapter，状态库带单进程锁，且每次请求都会从 `0600` 凭证文件读取 token，因此可在保留旧凭证有效期内原子替换文件完成无停机轮换。当前仓库提供本地预检脚本及 systemd user / macOS LaunchAgent 模板；它们覆盖单机安装、启动、重启和日志查看，尚不包含自动升级/回滚、完整进程隔离或远程多机生产验收。真实 staging 验收步骤见[Machine Hub staging 验收](hub-staging-acceptance.md)。先为机器 Hub 签发凭证，将 token 保存到独立 `0600` 文件，并在 Backend 与 Hub 配置 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL_FILE`、可持久化的 `HUB_CLIENT_STATE_DB`；若启用 DingTalk 实例创建，需在 Hub 设置本机 `HUB_COMMAND_ENCRYPTION_KEY`，并在 Backend 的 `HUB_COMMAND_ENCRYPTION_KEYS` JSON map 中为该 Hub ID 配置同一 key。每台 Hub 应使用独立 key。日常 Hub 运行不需要 `HUB_DATABASE_URL`。Backend 与 Hub 必须指向同一个 `HUB_ID`；非回环地址必须使用 HTTPS。安装 Python 依赖并检查本地配置：
+Hub 客户端提供模拟 Adapter 和 OpenClaw typed Adapter，状态库带单进程锁，且每次请求都会从 `0600` 凭证文件读取 token，因此可在保留旧凭证有效期内原子替换文件完成无停机轮换。当前仓库提供本地预检脚本及 systemd user / macOS LaunchAgent 模板；它们覆盖单机安装、启动、重启和日志查看，尚不包含自动升级/回滚、完整进程隔离或远程多机生产验收。真实 staging 验收步骤见[Machine Hub staging 验收](./hub-staging-acceptance.md)。先为机器 Hub 签发凭证，将 token 保存到独立 `0600` 文件，并在 Backend 与 Hub 配置 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL_FILE`、可持久化的 `HUB_CLIENT_STATE_DB`；若启用 DingTalk 实例创建，需在 Hub 设置本机 `HUB_COMMAND_ENCRYPTION_KEY`，并在 Backend 的 `HUB_COMMAND_ENCRYPTION_KEYS` JSON map 中为该 Hub ID 配置同一 key。每台 Hub 应使用独立 key。日常 Hub 运行不需要 `HUB_DATABASE_URL`。Backend 与 Hub 必须指向同一个 `HUB_ID`；非回环地址必须使用 HTTPS。安装 Python 依赖并检查本地配置：
 
 ```bash
 cd backend && uv sync --locked
@@ -138,8 +138,8 @@ server {
 
 ## 目录用途
 
-- [运行时数据分类与保留规划](runtime-data.md)
-- 生产数据库首次启用前：在 `backend/.env` 设置 `HUB_DATABASE_URL`，执行 `cd backend && uv run alembic upgrade head`，再按 `runtime-data.md` 的停写、备份和空库导入步骤迁移旧 JSON。
+- [运行时数据分类与保留规划](../architecture/data-structure.md)
+- 生产数据库首次启用前：在 `backend/.env` 设置 `HUB_DATABASE_URL`，执行 `cd backend && uv run alembic upgrade head`，再按[运行时数据结构与迁移说明](../architecture/data-structure.md)的停写、备份和空库导入步骤迁移旧 JSON。
 - Warehouse 归档是独立 worker：配置 `YEYING_WAREHOUSE_URL` 和短期 scoped `YEYING_WAREHOUSE_TOOL_TOKEN` 后，在单独进程运行 `cd backend && uv run orchestrator-outbox-worker`；修正永久错误后可用 `uv run orchestrator-outbox-worker --retry-failed --once` 重新排队。未配置凭据时 worker 拒绝启动，不影响控制面。
 - 应用生命周期执行器是独立 worker：只有在完成 Node runtime 凭证、`NODE_TRUSTED_PUBLISHER_KEYS`、Docker Compose v2、应用配置权限和反向代理评审后，显式设置 `HUB_RUNTIME_EXECUTOR_ENABLED=true`，再运行 `cd backend && uv run orchestrator-runtime-worker`。Docker Compose 仅用于启动/停止被管理的应用容器，不用于启动 Orchestrator 控制面。worker 只接受精确 SemVer，验证 Node 返回的 checksum、release digest、Ed25519 签名和 runtime 安全子集，然后生成受限 Compose；不会直接执行发布者提交的 Compose 或任意 shell。当前 host port 仍为 release 静态端口，单节点多 Project 调度和租户路由尚未完成。
 - `runtime/`：控制面状态、日志和托管智能体实例数据；不要作为源码清理。

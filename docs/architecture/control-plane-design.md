@@ -3,7 +3,7 @@
 更新时间：2026-10-31
 适用范围：当前仓库的控制台、API、运行时管理与节点应用部署能力。
 
-本文刻意区分“已实现”与“目标架构”。产品边界、竞品类别和市场参考见[产品定位与领域架构](product-architecture.md)；本文件以代码现状为准，不把规划能力写成已交付能力。
+本文刻意区分当时已实现内容与目标架构，最后一次主体状态核对时间为 2026-10-31。后续实现已推进，当前能力请以[控制面能力与接口](control-plane-overview.md)和[系统架构](system-architecture.md)为准。产品边界、竞品类别和市场参考见[系统架构](system-architecture.md)。本文中带有“当前”或“尚未实现”的状态段落均是该日期的历史快照。
 
 ## 1. 产品边界
 
@@ -30,7 +30,7 @@ Web Workbench -> Backend / Control Plane   # 当前 API；目标上是中心控�
 - MCP Server 是 Agent 可调用的工具服务；登记其连接信息不等于 Orchestrator 已管理其进程。
 - Lifecycle Task 是已实现的社区应用安装、升级、卸载任务；Runtime API 与旧 `/agent` 的 OpenClaw 创建、删除、模型配置、启停、日志、配对和诊断现为 Hub 命令，不应和异步部署任务混称。
 
-## 2. 当前架构
+## 2. 架构快照（截至 2026-10-31）
 
 ```mermaid
 flowchart LR
@@ -56,7 +56,7 @@ Web -> Backend / Control Plane <- HTTPS pull + reports - Hub A -> 本机 Runtime
                                 <- HTTPS pull + reports - Hub B -> 本机 Runtime Adapters -> Instances
 ```
 
-Web 不直连 Hub。首期协议使用短轮询/长轮询；命令具备幂等 ID、期望修订号、fencing attempt 和过期时间。离线重连先补报结果/事件并刷新 inventory，不执行已过期命令。具体约束见[Hub 架构 ADR](hub-architecture-adr.md)。
+Web 不直连 Hub。首期协议使用短轮询/长轮询；命令具备幂等 ID、期望修订号、fencing attempt 和过期时间。离线重连先补报结果/事件并刷新 inventory，不执行已过期命令。具体约束见[Hub 架构 ADR](./hub-architecture-adr.md)。
 
 ### 2.1 前端
 
@@ -91,7 +91,7 @@ Web 不直连 Hub。首期协议使用短轮询/长轮询；命令具备幂等 I
 4. 用户启动/停止实例；Backend 按钱包 owner 校验后签发 Hub command，Hub Adapter 执行并回报终态；Hub 离线时不回退到 Backend 本机直接操作。
 5. 页面刷新观测状态、诊断结果与日志。连接渠道、模型调用和 Agent 回复仍由 OpenClaw 与相应上游负责。
 
-生产应用部署流程是另一条异步链路：Project 提交幂等生命周期任务，PostgreSQL 保存任务和事件；专用 worker 以带租约和 fencing 的方式领取任务，校验发布制品和签名后交给本机 Node Runtime Agent 执行，并报告结果。当前不是远程 Runtime Node 部署。Worker 默认关闭，启用前置条件见[生产运维文档](operations.md)和[Agent Runtime Protocol](agent-runtime-design.md)。
+生产应用部署流程是另一条异步链路：Project 提交幂等生命周期任务，PostgreSQL 保存任务和事件；专用 worker 以带租约和 fencing 的方式领取任务，校验发布制品和签名后交给本机 Node Runtime Agent 执行，并报告结果。当前不是远程 Runtime Node 部署。Worker 默认关闭，启用前置条件见[生产运维文档](../operations/deployment.md)和[Agent Runtime Protocol](../integrations/node-runtime-protocol.md)。
 
 ## 4. 持久化边界
 
@@ -104,7 +104,7 @@ Web 不直连 Hub。首期协议使用短轮询/长轮询；命令具备幂等 I
 | 事件归档 | Warehouse 异步 outbox | Warehouse 是归档目标，不是运行状态权威来源 |
 | Agent 长文本/检索向量 | 不在当前控制面 | 向量数据库不应替代实例、任务等事务状态库 |
 
-本地和生产都从 `backend/.env` 读取参数。`HUB_*` 是现存环境变量契约，未随 Python 包名和目录改名一起修改；修改这些键需要单独的配置迁移，不要只改模板而不处理代码、脚本和部署环境。数据库、迁移、运行目录和备份要求见[运行时数据规划](runtime-data.md)。
+本地和生产都从 `backend/.env` 读取参数。`HUB_*` 是现存环境变量契约，未随 Python 包名和目录改名一起修改；修改这些键需要单独的配置迁移，不要只改模板而不处理代码、脚本和部署环境。数据库、迁移、运行目录和备份要求见[运行时数据规划](./data-structure.md)。
 
 ## 5. API 边界
 
@@ -119,7 +119,7 @@ Web 不直连 Hub。首期协议使用短轮询/长轮询；命令具备幂等 I
 
 ### Internal 与 Worker API
 
-Project 生命周期兼容路由、Node worker claim/heartbeat/release/result、独立 token、发布校验和执行限制见[Agent Runtime Protocol](agent-runtime-design.md)。浏览器 API 不提供任意 shell 或远程主机执行入口。生产运维目前依赖受控主机访问和 worker 配置，没有完整的多租户 Admin API。
+Project 生命周期兼容路由、Node worker claim/heartbeat/release/result、独立 token、发布校验和执行限制见[Agent Runtime Protocol](../integrations/node-runtime-protocol.md)。浏览器 API 不提供任意 shell 或远程主机执行入口。生产运维目前依赖受控主机访问和 worker 配置，没有完整的多租户 Admin API。
 
 ### Machine Hub Protocol API
 
@@ -162,13 +162,13 @@ Runtime Node 运维接口：
 
 ## 7. 运行、测试与升级
 
-本地前后端启动命令以仓库根目录 [README](../README.md) 为准。数据库 schema 通过 Alembic 管理，部署升级前先备份并执行 `cd backend && uv run alembic upgrade head`。生产服务脚本、独立 worker、健康检查与回滚步骤见[生产部署与运维](operations.md)。
+本地前后端启动命令以仓库根目录 [README](../../README.md) 为准。数据库 schema 通过 Alembic 管理，部署升级前先备份并执行 `cd backend && uv run alembic upgrade head`。生产服务脚本、独立 worker、健康检查与回滚步骤见[生产部署与运维](../operations/deployment.md)。
 
 当前测试重点覆盖钱包鉴权/实例隔离、PostgreSQL 存储语义（使用 SQLite 测试后端）、任务租约和重试、发布签名/部署限制，以及 Messenger/Trader 适配器。单元测试通过不等于远程 Node、多主机调度或生产环境已经验收。
 
-## 8. 现状差距与演进顺序
+## 8. 截至 2026-10-31 的差距与演进顺序
 
-### 已实现
+### 当时已实现
 
 1. OpenClaw 本机进程的独立 profile、创建、启停、WhatsApp 配对、日志与诊断。
 2. 实例期望状态/观测状态、PostgreSQL 控制数据、配置版本和 owner 隔离。
@@ -176,7 +176,7 @@ Runtime Node 运维接口：
 4. Runtime Node 心跳接收、Provider/资源/标签持久化和超时在线判定；另有 Machine Hub 协议客户端和 OpenClaw typed Adapter，Runtime API 与旧 Messenger 实例操作经 Hub command 完成真实 Backend HTTP 闭环。
 5. 运行概览和实例列表前端；钱包 SDK 延迟加载；页面具备 loading、空、错误、刷新和窄屏表格状态。
 
-### 尚未实现或尚未生产验收
+### 当时尚未实现或尚未生产验收
 
 1. 可部署/守护的 Hub 服务进程、本机 inbox/outbox 运维、Hub 安装/升级、版本兼容和远程机器离线恢复流程；客户端已支持凭证文件热加载轮换，OpenClaw 命令已迁入 Hub，但 profile/config 仍需更细的 typed operations 和前端状态呈现。
 2. 可插拔 Runtime Adapter contract 及 Nanobot、Hermes 等 Runtime 的实际操作实现。
@@ -192,4 +192,4 @@ Runtime Node 运维接口：
 4. 再逐个验证 Codex CLI、Claude Code CLI 等 Runtime Adapter；某能力不支持时显式返回 unsupported，不用通用 shell 执行伪装兼容。
 5. 在多用户/多节点公开运营前完成 RBAC、审计、告警、备份恢复、凭证治理与故障演练。
 
-市场产品参考与产品定位见[产品定位与领域架构](product-architecture.md)。Dify、LangSmith 偏 Agent 应用构建/观测，Portainer 偏基础设施管理，Temporal 偏持久任务执行；Orchestrator 应借鉴各自相关能力，而不是混淆产品职责。
+市场产品参考与产品定位见[产品定位与领域架构](./system-architecture.md)。Dify、LangSmith 偏 Agent 应用构建/观测，Portainer 偏基础设施管理，Temporal 偏持久任务执行；Orchestrator 应借鉴各自相关能力，而不是混淆产品职责。
