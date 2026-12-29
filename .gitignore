@@ -215,6 +215,8 @@ __marimo__/
 ops/reports/
 # Runtime state, per-instance data, credentials, and logs are never source files.
 runtime/
+backend/operations.toml
+*.sqlite3.schedules/
 ops/army/army.env
 
 output/
@@ -237,3 +239,9 @@ agents/custom/trader/config/strategies.yaml
 # YeYing Project local task state
 /.project/
 .playwright-cli
+
+# Rust service distribution and Machine Hub journal
+/backend/bin/
+/backend/*.sqlite3
+/backend/*.sqlite3-*
+/backend/*.sqlite3.lock

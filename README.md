@@ -1,48 +1,33 @@
 # Orchestrator
 
-智能体运行时编排与管理控制台。仓库包含 Python 后端、React 前端，以及 OpenClaw、Nanobot 等智能体实现。
+用一个控制台管理机器、服务、定时任务和智能体实例。后端使用 Rust，前端使用 React。
 
-## 快速开始
+## 本地快速开始
 
-环境要求：Python 3.11+、[uv](https://docs.astral.sh/uv/)、Node.js 22+ 和 npm。
-
-首次运行，在仓库根目录执行：
+准备 Rust 稳定版（已用 1.97.1 验证）和 C 编译工具链、Node.js 22+、npm 和 PostgreSQL。在仓库根目录初始化配置和前端依赖。
 
 ```bash
-(cd backend && uv sync)
 test -f backend/.env || cp backend/.env.template backend/.env
-(cd web && npm ci)
+(cd web && npm install)
 ```
 
-服务参数只有一套，统一配置在 `backend/.env`；模板是 `backend/.env.template`，本地和生产环境使用同一路径，按环境填写不同的值。不要再创建根目录 Hub/OpenClaw 服务配置文件。使用 PostgreSQL 时，在该文件设置 `HUB_DATABASE_URL`（数据库凭据只保存在本机配置，不要提交）。仅在启用 PostgreSQL 时，首次或每次升级后执行版本化迁移：
+编辑 `backend/.env`，填写已有数据库的 `HUB_DATABASE_URL` 和随机生成的 `HUB_SESSION_SECRET`。钱包身份与通行证还需要按[配置说明](docs/operations/configuration.md)设置身份信任目录和 Node 应用。已有配置可以沿用。
 
-```bash
-(cd backend && uv run alembic upgrade head)
-```
-
-本地开发时在终端一启动后端控制面：
+在第一个终端启动后端。首次运行和升级后执行迁移，日常启动只需最后一条命令。
 
 ```bash
 cd backend
-uv run orchestrator
+cargo run --locked -- migrate
+cargo run --locked
 ```
 
-在终端二启动前端开发服务器：
+在第二个终端启动前端。
 
 ```bash
 cd web
 npm run dev
 ```
 
-打开 <http://127.0.0.1:5174/>。前端开发服务器会将 `/api` 请求代理到后端 `http://127.0.0.1:3900`。退出时分别在两个终端按 `Ctrl+C`。生产启停、打包和后台 worker 运维见[生产部署与运维](docs/operations.md)。
+打开 <http://127.0.0.1:5174/>。前端将 `/api` 请求代理到 <http://127.0.0.1:3900>。可访问[后端就绪检查](http://127.0.0.1:3900/api/v1/public/ready)确认数据库连接和迁移版本。在对应终端按 `Ctrl+C` 停止服务。
 
-## 文档
-
-- [Orchestrator 控制面说明](docs/orchestrator.md)
-- [生产部署与运维](docs/operations.md)
-- [运行时数据规划](docs/runtime-data.md)
-- [配置说明](docs/configuration.md)
-- [仓库目录结构](docs/repository-layout.md)
-- [控制面详细设计](docs/orchestrator-control-plane-detailed-design.md)
-- [Backend + Hub 架构决策](docs/hub-architecture-adr.md)
-- [市场驱动的异构 Agent 实例部署设计（提案）](docs/marketplace-runtime-deployment-design.md)
+[文档入口](docs/README.md) · [核心概念](docs/architecture/核心概念.md) · [后端开发与测试](backend/README.md)

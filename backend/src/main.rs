@@ -1,0 +1,31 @@
+use orchestrator::{App, db, router, shutdown};
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let app = App::load()?;
+    match std::env::args().nth(1).as_deref() {
+        Some("service-paths") => {
+            println!(
+                "{}\n{}",
+                app.runtime().display(),
+                app.get("HUB_BIND_ADDR", "127.0.0.1:3900")
+            );
+            Ok(())
+        }
+        Some("check-router") => app.check_router().await,
+        Some("migrate") => db::migrate(&app).await,
+        Some("--help" | "-h") => {
+            println!("orchestrator [serve|migrate|check-router]");
+            Ok(())
+        }
+        None | Some("serve") => {
+            let socket =
+                tokio::net::TcpListener::bind(app.get("HUB_BIND_ADDR", "127.0.0.1:3900")).await?;
+            eprintln!("Orchestrator listening on {}", socket.local_addr()?);
+            axum::serve(socket, router(app))
+                .with_graceful_shutdown(shutdown())
+                .await?;
+            Ok(())
+        }
+        _ => anyhow::bail!("usage: orchestrator [serve|migrate|check-router]"),
+    }
+}

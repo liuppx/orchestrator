@@ -1,0 +1,186 @@
+# 接入首台机器和现有服务
+
+每台受管服务器只部署一个常驻 Machine Hub。中心部署一套 Web、Rust Backend 和 PostgreSQL。机器上的 Hub 统一管理服务、本机脚本和启用的 Agent Runtime。Hub 通过 HTTPS 主动连接 Orchestrator Backend。Backend 不需要 SSH 入站，不需要 Docker，也不保存机器的 service PID、脚本输出或环境变量。
+
+本文只说明当前可执行的接入和运维步骤。Machine、Hub Installation、服务 Adapter 以及控制台命令闭环的目标架构见[生产机器控制面详细设计](../architecture/生产机器控制面设计.md)。
+
+## 当前能力边界
+
+- 机器列表由 Backend 的 HUB_MACHINE_OPERATORS 完整钱包地址 allowlist 控制。未列出的账户看不到机器。
+- 服务与任务只来自本机 `HUB_OPERATIONS_FILE` 指向的清单。未配置任何适配器时，Hub 只上报机器信息和空清单。
+- 每台机器的 Machine Hub 必须使用自己的 HUB_ID、短期凭证、SQLite 状态库和配置文件。不要复制其他机器的凭证或本地状态。
+- 服务操作只调用本地模块的 scripts/starter.sh start|stop|restart。若配置了健康检查，再调用 scripts/health-check.sh --level all。控制台显示检查结果、退出码和安全错误码，不显示脚本 stdout、stderr 或日志文件内容。
+- 定时任务由本机执行。计划初始暂停。每次执行最多等待配置的 1 至 900 秒，超时会终止子进程组。控制面不可达时，Hub 不能收取新命令，也不能回传结果。恢复后最多执行一个最近错过的计划时隙。
+- Hub 重启会立即重新上报新清单。清单变更会改变 Runtime Instance ID。计划暂停状态和 Hub 的 SQLite、<state.sqlite3>.schedules/ 目录一起持久化。
+- 操作审计和结果会保存到 Backend PostgreSQL。任务只回传状态和退出码，不上传日志。
+
+deploy_instance 只调用本机 manifest 中配置的一个固定发布脚本和目标版本。发布脚本须自行核验制品来源、完整性、目标单元、退出码、活动版本和健康状态，并按需提供回退。Orchestrator 的发布确认页面显示 manifest 中固定的版本。
+
+**不要把现有 deployer/operator/upgrade/upgrade.sh 直接登记为某个服务的 deploy_script。** 该脚本读取 upgrade-modules.conf，正常模式会遍历整份清单，而且首次部署会要求人工确认。当前没有按 Orchestrator 请求限定单模块和版本的接口。先继续通过原运维流程升级，或为目标模块准备经过验证的独立发布入口，再开放“部署”能力。--download-only 只下载制品，不部署服务。Orchestrator 不会把它伪装成单服务部署。
+
+## 1. 部署 Backend 和配置机器授权
+
+从上一版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0011_machine_observations`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
+
+Backend 使用 PostgreSQL，并完成 SQL 迁移。backend/.env 中必须配置非默认的高熵 HUB_SESSION_SECRET 和 HUB_MACHINE_OPERATORS，并满足其他 Backend 生产配置。
+
+例如，下面的值仅演示格式：
+
+    HUB_MACHINE_OPERATORS='{"prod-router-01":["0x0123456789abcdef0123456789abcdef01234567"]}'
+
+钱包身份和通行证身份最终都按登录会话里的完整钱包地址匹配。不要写短地址、用户名或 DID。修改授权后重启 Backend。allowlist 为空时所有用户都无权查看机器。
+
+内置授权粒度为机器级。被授权的钱包能对 manifest 开放的该机器能力执行操作。当前没有组织角色、服务级 RBAC、审批流或多人会签。生产授权变更应走现有配置评审流程并留存变更记录。
+
+## 2. 在 Linux 机器安装 Machine Hub
+
+在与目标机操作系统、架构和运行库相符的干净源码检出中构建独立 Hub 包。构建机需要 Rust 和 C 工具链。
+
+```bash
+scripts/package_machine_hub.sh /tmp/orchestrator-artifacts
+```
+
+包名包含构建目标和 Git 提交号。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator`。包内只有 Hub 二进制、启动脚本、配置模板和服务模板。也可从已有完整服务包运行同一个启动脚本。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
+
+每台机器只保留一个服务单元。升级前停止旧 Hub，保留本机的 ID、凭证、SQLite 和 Runtime 目录。不同服务器不能复制同一份身份与状态。为 Hub 使用独立系统账号，避免以 root 常驻。只授予它读取目标发布目录、执行目标模块 starter/health-check，以及运行批准的脚本所需权限。不要给 Hub 通用免密 root shell。
+
+在安装目录的 backend/.env 中填入该机器独有配置。敏感文件只允许服务账号读取：
+
+    HUB_ID=prod-router-01
+    HUB_BACKEND_URL=https://orchestrator.example.com
+    HUB_CREDENTIAL_FILE=/var/lib/orchestrator/hub/prod-router-01/credential
+    HUB_CLIENT_STATE_DB=/var/lib/orchestrator/hub/prod-router-01/state.sqlite3
+    HUB_RUNTIME_DIR=/var/lib/orchestrator
+    HUB_INSTANCES_ROOT=/var/lib/orchestrator/instances
+
+可用以上配置完成主机只读接入。不要复制中心 Backend 的 .env。准备好第 3 节的服务清单后增加 `HUB_OPERATIONS_FILE`。需要同时运行 Agent 时再增加 `HUB_RUNTIME_ADAPTERS`，仅列出本机已准备好的适配器。例如同一进程管理普通服务、OpenClaw 和 Codex 时使用以下配置。
+
+    HUB_OPERATIONS_FILE=/etc/orchestrator/operations.toml
+    HUB_RUNTIME_ADAPTERS=openclaw,codex
+
+支持的运行时名称为 `openclaw`、`codex`、`claude-code`。旧版服务模板显式传入 `--openclaw`，切换为新模板时需将它写入 `HUB_RUNTIME_ADAPTERS` 以保留原能力。命令行指定的运行时会与配置合并，显式 `--operations` 覆盖清单路径。模拟模式独立运行。
+
+为服务账号准备本机持久目录。这里假设已创建 `orchestrator` 用户和同名组。
+
+    sudo install -d -o orchestrator -g orchestrator -m 0700 \
+      /var/lib/orchestrator/hub/prod-router-01 \
+      /var/lib/orchestrator/hub-client \
+      /var/lib/orchestrator/instances
+
+在受控运维终端或 Hub 主机上为该 ID 签发凭证。将 ADMIN_TOKEN 通过受控 Secret 渠道提供给命令环境，输出直接写入 Hub 主机上的私有凭证文件。不要把响应复制到工单或 shell history。明文只返回一次。示例沿用仓库 staging 文档里的凭证接口：
+
+    export BACKEND_URL='https://orchestrator.example.com'
+    export ADMIN_TOKEN='从受控 Secret 来源读取'
+    umask 077
+    curl --fail-with-body -sS "$BACKEND_URL/api/v1/internal/hubs/prod-router-01/credentials" \
+      -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+      -d '{"expires_in_seconds":604800}' \
+      | jq -er '.token' > /var/lib/orchestrator/hub/prod-router-01/credential
+    chmod 0600 /var/lib/orchestrator/hub/prod-router-01/credential
+
+将凭证文件所有者设为服务账号。以该账号在安装目录预检。
+
+    cd /opt/deploy/orchestrator
+    sudo -u orchestrator -H scripts/run_machine_hub.sh --check
+
+预检只检查本机配置、凭证文件和适配器，不访问 Backend，不创建 SQLite，也不占用常驻进程锁。预检成功不表示凭证已在中心生效。确认本机到 Backend 使用 HTTPS，防火墙只需允许 Hub 出站访问 Backend HTTPS。
+
+凭证会过期。轮换时先签发新凭证，再以同目录临时文件写入并原子替换 credential。Hub 每次发请求都会重新读取文件，因此保留旧凭证有效一段重叠时间即可，无须停止机器或把 token 复制到运行参数。
+
+## 3. 先以只读清单接入现有服务
+
+在机器本地准备清单。首次安装时复制模板，升级时保留原文件。配置完成后在同一个 Hub 的 `backend/.env` 中设置 `HUB_OPERATIONS_FILE=/etc/orchestrator/operations.toml`。
+
+    sudo install -d -m 0755 /etc/orchestrator
+
+    sudo install -o orchestrator -g orchestrator -m 0600 \
+      /opt/deploy/orchestrator/backend/operations.toml.template \
+      /etc/orchestrator/operations.toml
+
+编辑 /etc/orchestrator/operations.toml，使用正在运行的服务目录和实际版本目录：
+
+    [[services]]
+    id = "router"
+    name = "Router 网关"
+    directory = "/opt/deploy/router"
+    port = 8080
+    health_path = "/ready"
+
+    [[services]]
+    id = "warehouse"
+    name = "Warehouse"
+    directory = "/opt/deploy/warehouse"
+    port = 6065
+
+/opt/deploy/<module> 应是现有模块的活动软链接。若路径不存在或不是服务目录，请从实际机器上核验。示例端口与路径需换成本机实际值。只填 `port` 时通过 TCP 判断端口可达性。增加 `health_path` 时 Hub 对 `http://127.0.0.1:<port><health_path>` 发起 GET。只允许本机固定路径，禁用代理与重定向，超时 1 秒，并发上限 16。仅 2xx 表示 HTTP 就绪，不上传响应正文。应选择只读、低开销的端点。无端口时只展示版本与可确定的安装状态。
+
+清单上报不会执行健康脚本。另设 `health_check = true` 才会开放显式健康检查并在相应操作后调用 `scripts/health-check.sh --level all`。
+
+确认只读清单稳定后，逐服务添加：
+
+    actions = ["start", "stop", "restart"]
+
+应核验目标包中 scripts/starter.sh 的命令、实际 systemd user 服务身份、健康脚本是否非交互，以及启停后的实际健康表现。只开放用户当前可执行且可回退的动作。
+
+## 4. 接入任务
+
+任务脚本放在受管主机本地的受控目录，由 Hub 服务账号直接执行。不要把带密钥的备份上传、数据库操作或外部通知脚本放在公开目录。配置前检查脚本是否会重复发送通知、覆盖备份或改变数据。
+
+手动任务示例：
+
+    [[tasks]]
+    id = "host-check"
+    name = "主机巡检"
+    script = "/opt/operations/monitor-host.sh"
+    timeout_seconds = 120
+
+计划任务只有在先停掉旧 cron 或其他重复触发器后才启用：
+
+    [[tasks]]
+    id = "host-check"
+    name = "主机巡检"
+    script = "/opt/operations/monitor-host.sh"
+    timeout_seconds = 120
+    schedule = { kind = "cron", expr = "0 3 * * *", timezone = "Asia/Shanghai" }
+
+Orchestrator 里新建的任务计划默认为暂停，必须由授权人员点击“启用计划”。写入、重启 Hub 后，请先确认清单中脚本路径和计划符合预期，再启用。interval 最小为 60 秒，cron 使用 5 个字段，最长执行时间为 900 秒。
+
+## 5. 常驻运行与值班
+
+Linux 服务器可直接使用包内的[系统级服务单元](../../deploy/systemd/system/orchestrator-machine-hub.service)。示例使用 `/opt/deploy/orchestrator` 和 `orchestrator` 账号。自定义安装位置、账号或 CLI 搜索路径时，先调整单元。若已启用用户级服务，请先停用旧单元。每台服务器仅启用一种常驻方式。
+
+```bash
+cd /opt/deploy/orchestrator
+sudo install -m 0644 deploy/systemd/system/orchestrator-machine-hub.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now orchestrator-machine-hub.service
+sudo systemctl status orchestrator-machine-hub.service
+```
+
+Linux 的同机互斥使用宿主机网络命名空间中的固定抽象 Unix 套接字，不开放 TCP 端口。macOS 使用 `/tmp/com.yeying.orchestrator.machine-hub.lock`。第二个进程即使更换 ID 和状态库也会退出。运行中不要删除锁文件、隔离网络命名空间或另起一份 `--once`。配置变化后重启现有服务即可。旧版进程只认识 SQLite 锁，升级前务必停止旧进程。
+
+Hub 从安装目录的 `backend/.env` 读取 HUB_ID、Backend URL 和凭证路径。将配置文件限制为 root 和 Hub 服务账号可读，确认服务账号能读取配置、清单和 SQLite 目录后再启用。systemd 日志只记录 Hub 生命周期和命令摘要。服务脚本输出被丢弃，不会上传到控制台。
+
+值班时先查看 Backend 执行记录中的操作名、完成状态、错误码和任务退出码，再按模块的本地日志位置排查。结果为 unknown 时，检查 Hub 网络、进程和本地 SQLite，避免盲目重试发布或其他可能已经产生副作用的操作。结果为 expired 时表示 Hub 未在命令期限内接收操作。
+
+### 核对控制台和断线保护
+
+- 在「机器运维」确认单条机器记录、最近心跳、Hub 与协议版本、清单编号和每个服务的探测时间。机器端按约 30 秒间隔更新资源摘要，CPU 使用率从第二次采样开始。趋势展示最近 60 个分钟桶，缺失时留空。
+- 默认心跳超过 90 秒显示离线。清单的接收时间、采集时间和单项观测时间分别检查，默认超过 90 秒或机器时钟超前超过 30 秒时暂停相关操作。旧事件补报不会刷新心跳。校准两侧时钟并等待新的心跳和清单后再操作。
+- 用户确认绑定当前目标的版本、能力和状态。正常轮询不影响确认。目标变化时刷新后重新确认。未领取的运维命令排队超过 60 秒过期，已领取后租约失效则显示 `unknown`，需人工核实执行证据。
+- 在预发布主机上演练断网与重连，核对状态标记、按钮禁用、清单增长和事件续传。完整步骤见[多机验收](hub-staging-acceptance.md)。
+
+## 6. 发布和回退
+
+普通服务的启停与健康检查可以先通过控制台试点。固定版本发布需要一个仅针对该服务的 manifest deploy_script，以及同一个服务版本目录里可核验的 deploy_version。发布脚本应：
+
+1. 只允许 manifest 里的固定版本或受严格校验的一个版本参数
+2. 校验包名、仓库来源、摘要或签名
+3. 按该模块的既有 prepare、停止、配置迁移、启动、健康检查流程执行
+4. 确认活动软链接指向目标版本
+5. 失败时返回非零，并按模块安全策略恢复稳定运行状态
+6. 不在退出码为 0 时留下 .first-install-pending
+
+Orchestrator 不下载制品，不取代 deployer/operator/upgrade.sh 的模块清单、锁、WebDAV 凭证、首次部署确认、项目钩子、配置备份或既有回退操作。对于需要整批更新的现有流程，继续通过原入口执行。不要把批量升级脚本登记成单服务发布脚本。
+
+运行有数据迁移、密码提示、静态站点联动、通知副作用或无自动回退的模块时，继续由既有流程和值班人员管理。完成部署入口改造及 staging 演练后，再把对应单模块发布入口登记到 manifest。服务运行稳定但用户不能确认代码或制品版本时，不要启用自动发布。

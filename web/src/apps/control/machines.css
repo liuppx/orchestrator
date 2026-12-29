@@ -1,0 +1,90 @@
+.machines { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.machine-layout { display: grid; grid-template-columns: minmax(220px, 23%) minmax(0, 1fr); gap: 18px; align-items: start; }
+.machine-list { font-size: 12px; color: var(--muted); }
+.machine-search { padding: 12px; }
+.machine-search input { font-size: 13px; }
+.machine-list > button {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  cursor: pointer;
+}
+.machine-list > button:focus-visible { outline-offset: -3px; }
+.machine-list > button:hover { background: var(--canvas); }
+.machine-list > button[aria-pressed=true] { background: #eaf4ed; color: var(--healthy); box-shadow: inset 3px 0 var(--healthy); }
+.machine-list strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+.machine-detail { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); font-size: 13px; }
+.machine-title, .machine-workload { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; }
+.machine-title > div:last-child { text-align: right; }
+.machine-title h2 { color: var(--ink); font-size: 19px; font-weight: 650; }
+.machine-title p, .machine-workload p, .machine-event p, .machine-list button p { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.machine-warning, .machine-notice { font-size: 13px; padding: 12px 20px; color: #805310; background: #fbf5e8; }
+.machine-notice { background: #eaf4ed; color: var(--healthy); }
+.machine-group { border-block: 1px solid var(--line); padding: 9px 20px; font-size: 13px; font-weight: 600; background: #f7f9f7; }
+.machine-group span { margin-left: 6px; color: var(--muted); font-weight: 450; }
+.machine-workload + .machine-workload, .machine-event + .machine-event { border-top: 1px solid #edf1ed; }
+.machine-name, .machine-actions, .machine-confirm > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.machine-name strong { font-size: 14px; font-weight: 600; }
+.machine-workload .machine-failure { color: var(--failure); }
+.machine-actions { justify-content: flex-end; gap: 6px; color: var(--muted); }
+.machine-actions button { font-size: 12px; padding: 0 11px; height: 33px; }
+.machine-event { display: grid; grid-template-columns: 124px 1fr auto; gap: 12px; align-items: center; padding: 13px 20px; }
+.machine-event time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.machine-event strong { font-weight: 550; }
+.machine-confirm { width: min(420px, 92vw); margin: auto; padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: white; }
+.machine-confirm::backdrop { background: rgb(11 34 24 / 42%); }
+.machine-confirm h2 { margin-bottom: 14px; font-size: 17px; font-weight: 620; }
+.machine-confirm p { color: #4b594f; margin-top: 8px; }
+.machine-confirm > div { justify-content: flex-end; margin-top: 22px; }
+@media (max-width: 1200px) {
+  .machine-workload { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .machine-actions { justify-content: flex-start; }
+}
+@media (max-width: 1000px) {
+  .machine-layout { grid-template-columns: minmax(0, 1fr); }
+  .machine-list { max-height: 320px; overflow-y: auto; }
+}
+@media (max-width: 560px) {
+  .machine-layout, .machine-detail { gap: 12px; }
+  .machine-title, .machine-workload, .machine-event { padding: 14px; }
+  .machine-title { align-items: flex-start; }
+  .machine-title h2 { font-size: 16px; }
+  .machine-group { padding-inline: 14px; }
+  .machine-event { grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .machine-event time { grid-column: 1 / -1; }
+  .machine-actions button { min-height: 38px; }
+}
+.machine-telemetry { color: var(--ink); border-top: 1px solid var(--line); }
+.machine-counters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: 16px 10px; }
+.machine-counters > div { padding-inline: 20px; }
+.machine-counters > div + div { border-left: 1px solid var(--line); }
+.machine-counter, .machine-inventory, .machine-telemetry-note {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+}
+.machine-counter span { display: flex; gap: 6px; align-items: center; font-weight: 550; }
+.machine-counter strong { font-size: 18px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.machine-plot { display: block; width: 100%; height: 32px; color: #398567; margin-block: 6px; }
+.machine-plot rect:hover { fill: var(--ink); }
+.machine-telemetry.is-stale .machine-plot, .machine-telemetry.is-stale .machine-counter { color: var(--muted); }
+.machine-telemetry.is-stale .machine-telemetry-note { color: #805310; }
+.machine-inventory, .machine-counters p, .machine-telemetry-note { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.machine-telemetry-note { padding: 4px 20px 14px; }
+.machine-inventory { padding: 10px 20px; border-top: 1px solid var(--line); }
+.machine-inventory strong { font-weight: 550; color: var(--ink); }
+.machine-event .machine-failure { color: var(--failure); }
+.machine-event .machine-command-id { font-size: 11px; font-family: ui-monospace, monospace; }
+@media (max-width: 640px) {
+  .machine-counters { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
+  .machine-counters > div { padding: 0; display: grid; grid-template-columns: minmax(140px, 1.2fr) 1fr; gap: 2px 14px; }
+  .machine-counters > div + div { border: 0; }
+  .machine-plot { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .machine-counter strong { font-size: 16px; }
+  .machine-telemetry-note, .machine-inventory { padding-inline: 14px; }
+  .machine-title { flex-wrap: wrap; }
+  .machine-title > div:last-child { text-align: left; }
+}

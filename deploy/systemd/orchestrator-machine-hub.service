@@ -6,14 +6,13 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=__REPO_ROOT__/backend
-ExecStart=__REPO_ROOT__/scripts/run_machine_hub.sh --openclaw
+ExecStart=__REPO_ROOT__/scripts/run_machine_hub.sh
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s
 KillSignal=SIGTERM
 UMask=0077
 NoNewPrivileges=true
-Environment=PYTHONUNBUFFERED=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 [Install]
