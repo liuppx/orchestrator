@@ -2532,6 +2532,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Offline Hub, stale observation, changed target or conflicting operation"
           }
         }
       }
@@ -4004,6 +4007,55 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/public/machines/{hub_id}/resources": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Machine resource samples from the last hour",
+        "operationId": "public_machine_resources",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 60,
+                  "items": {
+                    "$ref": "#/components/schemas/MachineResourcePoint"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Machine unavailable or not authorized"
           }
         }
       }
@@ -6174,6 +6226,11 @@
               }
             ],
             "title": "Operation Payload"
+          },
+          "target_revision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Opaque confirmation revision of the operations workload, independent of the poll sequence."
           }
         },
         "additionalProperties": false,
@@ -6324,7 +6381,8 @@
             },
             "type": "object",
             "maxProperties": 64,
-            "title": "Resources"
+            "title": "Resources",
+            "description": "Optional flat host counters. sampled_at is UTC RFC 3339. cpu_percent (0-100) is null during warmup. cpu_count, load_1m, uptime_seconds, memory_total_bytes, memory_available_bytes, disk_total_bytes and disk_available_bytes describe the host and root filesystem. Missing values are unknown."
           },
           "adapters": {
             "items": {
@@ -7313,6 +7371,14 @@
                 "type": "null"
               }
             ]
+          },
+          "probe": {
+            "type": "string",
+            "enum": [
+              "http",
+              "tcp",
+              "none"
+            ]
           }
         },
         "additionalProperties": false,
@@ -7834,6 +7900,11 @@
             "type": "string",
             "format": "uuid",
             "title": "Request Id"
+          },
+          "target_revision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Opaque confirmation revision of the operations workload, independent of the poll sequence."
           }
         },
         "additionalProperties": false,
@@ -7841,7 +7912,8 @@
         "required": [
           "target_instance_id",
           "operation",
-          "request_id"
+          "request_id",
+          "target_revision"
         ],
         "title": "MachineAction"
       },
@@ -7932,6 +8004,40 @@
             },
             "type": "array",
             "title": "Workloads"
+          },
+          "protocol_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inventory_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "inventory_captured_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inventory_stale": {
+            "type": "boolean"
+          },
+          "resources": {
+            "$ref": "#/components/schemas/MachineResourceSnapshot"
+          },
+          "resources_stale": {
+            "type": "boolean"
           }
         },
         "type": "object",
@@ -7945,7 +8051,13 @@
           "cpu_count",
           "last_seen_at",
           "operations_enabled",
-          "workloads"
+          "workloads",
+          "protocol_version",
+          "inventory_revision",
+          "inventory_captured_at",
+          "inventory_stale",
+          "resources",
+          "resources_stale"
         ],
         "title": "MachineView"
       },
@@ -8025,6 +8137,22 @@
                 "type": "null"
               }
             ]
+          },
+          "target_revision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Opaque confirmation revision of the operations workload, independent of the poll sequence."
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "probe": {
+            "type": "string",
+            "enum": [
+              "http",
+              "tcp",
+              "none"
+            ]
           }
         },
         "type": "object",
@@ -8034,7 +8162,9 @@
           "workload_type",
           "observed_state",
           "observed_at",
-          "capabilities"
+          "capabilities",
+          "target_revision",
+          "stale"
         ],
         "title": "MachineWorkload"
       },
@@ -8880,6 +9010,189 @@
         },
         "type": "object",
         "title": "VersionResponse"
+      },
+      "MachineResourcePoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sampled_at",
+          "cpu_percent",
+          "memory_percent",
+          "disk_percent"
+        ],
+        "properties": {
+          "sampled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cpu_percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk_percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MachineResourceSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sampled_at",
+          "cpu_percent",
+          "memory_percent",
+          "disk_percent",
+          "uptime_seconds",
+          "load_1m",
+          "memory_total_bytes",
+          "memory_available_bytes",
+          "disk_total_bytes",
+          "disk_available_bytes"
+        ],
+        "properties": {
+          "sampled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cpu_percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk_percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uptime_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "load_1m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_available_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk_total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk_available_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       }
     }
   }

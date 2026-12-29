@@ -1,4 +1,6 @@
 use super::*;
+mod observations;
+pub(crate) use observations::revision as target_revision;
 use sqlx::PgConnection;
 pub(super) const OPS: &str = "yeying-operations";
 pub(super) fn online(a: &App, v: &V) -> bool {
@@ -140,7 +142,7 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
         )?;
     }
     if p == ["commands"] && admin {
-        return issue(a, h, b, "hub-admin-token", None, false)
+        return issue(a, h, b, "hub-admin-token", None, None)
             .await
             .map(accepted);
     }
@@ -243,6 +245,9 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             for ad in list(&b["adapters"]) {
                 distinct(&ad["capabilities"], "")?;
             }
+            if b["resources"]["sampled_at"] != hub["metadata_json"]["resources"]["sampled_at"] {
+                observations::sample(c, h, &b["resources"]).await?;
+            }
             q(
                 "UPDATE machine_hubs SET metadata_json=$2, status= 'online', updated_at=now(),
                  last_seen_at=now() WHERE id=$1",
@@ -276,9 +281,16 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
                 409,
                 "stale or conflicting inventory",
             )?;
+            // Avoid refreshing timestamps or overwriting later runtime events on replay.
+            if rev == int(&hub["inventory_revision"])? {
+                tx.commit().await?;
+                return Ok(response(
+                    json!({"protocol_version":"1.0","accepted_revision":rev,"accepted_at":now}),
+                ));
+            }
             q(
-                "UPDATE machine_hubs SET inventory_json=$2, inventory_revision=$3, status=
-                 'online', updated_at=now(), last_seen_at=now()
+                "UPDATE machine_hubs SET inventory_json=$2, inventory_revision=$3,
+                 updated_at=now(), inventory_received_at=now()
                  WHERE id=$1",
             )
             .bind(h)
@@ -324,14 +336,16 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
         }
         ["commands"] => {
             q("UPDATE machine_hub_commands
-                 SET status= 'expired', lease_expires_at=NULL
+                 SET status=CASE WHEN runtime_type='yeying-operations' AND status='running'
+                       THEN 'unknown' ELSE 'expired' END, lease_expires_at=NULL, updated_at=now()
                  WHERE hub_id=$1 AND status IN ( 'running', 'pending' ) AND (expires_at<=now()
+                 OR (runtime_type='yeying-operations' AND status='running' AND lease_expires_at<=now())
                  OR (runtime_type= 'yeying-operations' AND status= 'pending' AND
                  issued_at<now()-interval '60 seconds' ))")
             .bind(h)
             .execute(&mut *c)
             .await?;
-            let commands: Vec<V> = scalar(
+            let claimed: Vec<V> = scalar(
                 "WITH candidates AS ( SELECT DISTINCT
                  ON (target_instance_id) id, created_at
                  FROM machine_hub_commands t
@@ -346,7 +360,8 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
                  WHERE id IN (SELECT id FROM chosen)
                  RETURNING jsonb_build_object('command_id', id, 'target_instance_id',
                  target_instance_id, 'operation', operation, 'runtime_type', runtime_type,
-                 'attempt', attempt, 'trace_id', trace_id, 'issued_at', issued_at, 'expires_at',
+                 'target_revision', target_revision, 'attempt', attempt, 'trace_id', trace_id,
+                 'issued_at', issued_at, 'expires_at',
                  expires_at, 'desired_revision', desired_revision, 'create_payload', CASE WHEN
                  operation='create_instance' THEN payload_json END, 'operation_payload', CASE
                  WHEN operation<>'create_instance' THEN payload_json END)",
@@ -355,6 +370,29 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             .bind(r.param("limit", 10, 1, 50)?)
             .fetch_all(&mut *c)
             .await?;
+            let mut commands = Vec::new();
+            let supports_revision = list(&hub["metadata_json"]["adapters"])
+                .iter()
+                .any(|ad| ad["runtime_type"] == OPS && ad["adapter_version"] == "1.1");
+            for mut command in claimed {
+                if command["runtime_type"] == OPS
+                    && !observations::matches_target(a, &hub, &command)
+                {
+                    q(
+                        "UPDATE machine_hub_commands SET status='rejected', lease_expires_at=NULL,
+                       updated_at=now(), result_json=jsonb_build_object('error_code','STALE_TARGET')
+                       WHERE id=$1",
+                    )
+                    .bind(text(&command["command_id"]))
+                    .execute(&mut *c)
+                    .await?;
+                    continue;
+                }
+                if command["runtime_type"] != OPS || !supports_revision {
+                    command.as_object_mut().unwrap().remove("target_revision");
+                }
+                commands.push(command);
+            }
             json!({"protocol_version":"1.0","server_time":now,"commands":commands})
         }
         ["commands", cid, "lease"] => {
@@ -444,7 +482,7 @@ pub(super) async fn issue(
     b: &V,
     actor: &str,
     owner: Option<&str>,
-    console: bool,
+    confirmation: Option<&str>,
 ) -> Result<V> {
     let pg = a.pg()?;
     let mut tx = pg.begin().await?;
@@ -482,11 +520,14 @@ pub(super) async fn issue(
             row["runtime_type"] == rt
                 && row["target_instance_id"] == instance
                 && row["operation"] == op
-                && (console
-                    || (row["trace_id"] == trace
+                && (if let Some(expected) = confirmation {
+                    row["target_revision"] == expected
+                } else {
+                    row["trace_id"] == trace
                         && row["desired_revision"] == b["desired_revision"]
                         && row["payload_json"] == *payload
-                        && date(&row["expires_at"])?.timestamp_micros() == end.timestamp_micros())),
+                        && date(&row["expires_at"])?.timestamp_micros() == end.timestamp_micros()
+                }),
             409,
             "conflicting command",
         )?;
@@ -515,6 +556,24 @@ pub(super) async fn issue(
     let item = list(&hub["inventory_json"]["instances"])
         .iter()
         .find(|i| i["instance_id"] == instance);
+    let target = if rt == OPS {
+        let item = item.ok_or_else(|| err(409, "目标已移除，请刷新清单"))?;
+        let now = Utc::now();
+        check(
+            observations::inventory_fresh(a, &hub, now) && observations::observed(a, item, now),
+            409,
+            "清单或观测已过期，请等待 Hub 重新上报",
+        )?;
+        let revision = target_revision(item);
+        check(
+            confirmation.is_none_or(|expected| expected == revision),
+            409,
+            "服务或任务状态已变化，请刷新并重新确认",
+        )?;
+        Some(revision)
+    } else {
+        None
+    };
     let last: i32 = scalar(
         "SELECT coalesce(max(desired_revision), 0)
          FROM machine_hub_commands WHERE hub_id=$1 AND target_instance_id=$2",
@@ -619,8 +678,8 @@ pub(super) async fn issue(
         "INSERT INTO machine_hub_commands AS t(id, hub_id, target_instance_id,
          runtime_type, operation, idempotency_key, desired_revision, attempt, trace_id,
          issued_at, expires_at, status, payload_json, result_json, created_at,
-         updated_at) VALUES($1, $2, $3, $4, $5, $6, $7, 0, $8, now(), $9, 'pending', $10,
-         '{}', now(), now()) RETURNING to_jsonb(t)",
+         updated_at, target_revision) VALUES($1, $2, $3, $4, $5, $6, $7, 0, $8, now(), $9, 'pending', $10,
+         '{}', now(), now(), $11) RETURNING to_jsonb(t)",
     )
     .bind(&cid)
     .bind(h)
@@ -632,6 +691,7 @@ pub(super) async fn issue(
     .bind(trace)
     .bind(end)
     .bind(payload)
+    .bind(&target)
     .fetch_one(&mut *tx)
     .await?;
     audit(
@@ -639,7 +699,7 @@ pub(super) async fn issue(
         actor,
         "hub.command.issue",
         &format!("hub/{h}/commands/{cid}"),
-        json!({"operation":op,"instance_id":instance,"trace_id":trace}),
+        json!({"operation":op,"instance_id":instance,"trace_id":trace,"target_revision":target}),
     )
     .await?;
     tx.commit().await?;
@@ -883,13 +943,6 @@ async fn events(c: &mut PgConnection, h: &str, b: &V) -> Result<V> {
             .await?;
         }
     }
-    q(
-        "UPDATE machine_hubs SET status= 'online', last_seen_at=now(), updated_at=now()
-         WHERE id=$1",
-    )
-    .bind(h)
-    .execute(&mut *c)
-    .await?;
     Ok(
         json!({"protocol_version":"1.0","accepted_through_sequence":cursor,"accepted_at":Utc::now()}),
     )
@@ -904,54 +957,17 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                 .bind(ids)
                 .fetch_all(pg)
                 .await?;
-        let mut items = Vec::new();
-        for row in rows {
-            let meta = &row["metadata_json"];
-            let mut v = json!({
-                "hostname": meta["hostname"],
-                "operating_system": meta["operating_system"],
-                "architecture": meta["architecture"],
-                "hub_version": meta["hub_version"]
-            });
-            let enabled = list(&meta["adapters"])
-                .iter()
-                .any(|x| x["runtime_type"] == OPS);
-            v["id"] = row["id"].clone();
-            v["status"] = json!(if online(a, &row) {
-                "online"
-            } else if row["last_seen_at"].is_null() {
-                "pending"
-            } else {
-                "offline"
-            });
-            v["last_seen_at"] = row["last_seen_at"].clone();
-            v["cpu_count"] = meta["resources"]["cpu_count"].clone();
-            v["operations_enabled"] = json!(enabled);
-            let workloads = list(&row["inventory_json"]["instances"])
-                .iter()
-                .filter(|x| {
-                    enabled
-                        && x["runtime_type"] == OPS
-                        && matches!(text(&x["workload_type"]), "service" | "task")
-                })
-                .map(|i| {
-                    let mut w = select(
-                        i,
-                        "instance_id workload_type display_name runtime_version deploy_version
-                    port observed_state observed_at capabilities schedule",
-                    );
-                    if w["display_name"].is_null() {
-                        w["display_name"] = w["instance_id"].clone();
-                    }
-                    w
-                });
-            v["workloads"] = V::Array(workloads.collect());
-            items.push(v);
-        }
-        return Ok(response(json!(items)));
+        let items = rows
+            .iter()
+            .map(|row| observations::machine(a, row))
+            .collect();
+        return Ok(response(V::Array(items)));
     }
     let h = p[1];
     check(ids.iter().any(|x| x == h), 404, "机器不存在或未授权")?;
+    if p[2] == "resources" {
+        return observations::history(pg, h).await;
+    }
     if p[2] == "activity" {
         let rows: Vec<V> = scalar(
             "WITH runs AS (
@@ -963,7 +979,8 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
              )
              SELECT to_jsonb(t) FROM (
                 SELECT id, target_instance_id AS instance_id, operation,
-                    CASE WHEN (status IN ('pending','running') AND expires_at<=now())
+                    CASE WHEN status='running' AND (expires_at<=now() OR lease_expires_at<=now())
+                         THEN 'unknown' WHEN (status='pending' AND expires_at<=now())
                          OR (status='pending' AND issued_at<now()-interval '60 seconds')
                          THEN 'expired' ELSE status END AS status,
                     issued_at AS at, result_json->>'error_code' AS error_code,
@@ -996,7 +1013,9 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
     if b["operation"] == "run_instance_once" {
         req["operation_payload"] = run_payload();
     }
-    issue(a, h, &req, wallet, None, true).await.map(accepted)
+    issue(a, h, &req, wallet, None, Some(text(&b["target_revision"])))
+        .await
+        .map(accepted)
 }
 pub(super) fn run_payload() -> V {
     json!({"kind":"run_once","run_id":id(),"trigger":"manual","scheduled_for":Utc::now(),"timeout_seconds":900})

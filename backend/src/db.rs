@@ -37,6 +37,10 @@ const STEPS: &[(&str, &str)] = &[
         "0010_instance_deployment_mode",
         include_str!("../sql/0010_instance_deployment_mode.sql"),
     ),
+    (
+        "0011_machine_observations",
+        include_str!("../sql/0011_machine_observations.sql"),
+    ),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut tx = app.pg()?.begin().await?;

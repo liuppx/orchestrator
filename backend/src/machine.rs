@@ -14,7 +14,9 @@ use tokio::{
 };
 mod journal;
 mod operations;
+mod resources;
 pub(crate) mod runtimes;
+mod singleton;
 use journal::{flush, meta, record, run_event, set};
 #[derive(Parser)]
 struct Args {
@@ -22,7 +24,7 @@ struct Args {
     check: bool,
     #[arg(long)]
     once: bool,
-    #[arg(long,conflicts_with_all=["simulate","openclaw","codex","claude_code"])]
+    #[arg(long)]
     operations: Option<PathBuf>,
     #[arg(long)]
     simulate: bool,
@@ -35,6 +37,40 @@ struct Args {
     #[arg(long, exclusive = true)]
     migrate_openclaw_state: bool,
 }
+impl Args {
+    fn configure(&mut self, app: &App) -> A<()> {
+        if self.migrate_openclaw_state || self.simulate {
+            ensure!(
+                !self.simulate
+                    || !(self.openclaw
+                        || self.codex
+                        || self.claude_code
+                        || self.operations.is_some()),
+                "simulation cannot be combined with production adapters"
+            );
+            return Ok(());
+        }
+        if self.operations.is_none() && !app.get("HUB_OPERATIONS_FILE", "").is_empty() {
+            let path = PathBuf::from(app.get("HUB_OPERATIONS_FILE", ""));
+            ensure!(path.is_absolute(), "HUB_OPERATIONS_FILE must be absolute");
+            self.operations = Some(path);
+        }
+        for name in app
+            .get("HUB_RUNTIME_ADAPTERS", "")
+            .split(',')
+            .map(str::trim)
+        {
+            match name {
+                "" => (),
+                "openclaw" => self.openclaw = true,
+                "codex" => self.codex = true,
+                "claude-code" => self.claude_code = true,
+                _ => anyhow::bail!("unknown adapter in HUB_RUNTIME_ADAPTERS"),
+            }
+        }
+        Ok(())
+    }
+}
 struct Client {
     a: App,
     base: String,
@@ -43,6 +79,7 @@ struct Client {
     credential: PathBuf,
     ops: Option<operations::Operations>,
     adapters: Vec<V>,
+    sampler: std::sync::Mutex<resources::Sampler>,
 }
 fn private(path: &Path) -> A<()> {
     let m = path.symlink_metadata()?;
@@ -172,30 +209,42 @@ impl Client {
         Ok(resp)
     }
     async fn heartbeat(&self) -> A<()> {
-        let host = std::process::Command::new("hostname")
-            .output()
-            .ok()
-            .map(|x| String::from_utf8_lossy(&x.stdout).trim().to_owned())
+        let host = sysinfo::System::host_name()
+            .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "local".into());
-        self.request(Method::POST,"heartbeat",json!({
-            "protocol_version": "1.0",
-            "hostname": host,
-            "operating_system": env::consts::OS,
-            "architecture": env::consts::ARCH,
-            "resources": {"cpu_count":std::thread::available_parallelism().map_or(1,usize::from)},
-            "hub_version": self.a.get("HUB_CLIENT_VERSION",env!("CARGO_PKG_VERSION")),
-            "adapters": self.adapters
-        })).await?;
+        let resources = self
+            .sampler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .snapshot();
+        self.request(
+            Method::POST,
+            "heartbeat",
+            json!({
+                "protocol_version": "1.0",
+                "hostname": host,
+                "operating_system": env::consts::OS,
+                "architecture": env::consts::ARCH,
+                "resources": resources,
+                "hub_version": self.a.get("HUB_CLIENT_VERSION",env!("CARGO_PKG_VERSION")),
+                "adapters": self.adapters
+            }),
+        )
+        .await?;
         Ok(())
     }
+    fn operations(&self) -> A<&operations::Operations> {
+        self.ops
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("operations adapter disabled"))
+    }
     fn items(&self) -> A<Vec<V>> {
-        if let Some(ops) = &self.ops {
-            return Ok(ops.items());
-        }
         let mut items = vec![];
         for ad in &self.adapters {
             let rt = text(&ad["runtime_type"]);
-            if rt == "simulated" {
+            if rt == hubs::OPS {
+                items.extend(self.operations()?.items());
+            } else if rt == "simulated" {
                 items.push(json!({
                     "runtime_type": rt,
                     "instance_id": "simulated-1",
@@ -212,7 +261,11 @@ impl Client {
     }
     async fn inventory(&self, db: &mut Conn) -> A<()> {
         let rev = meta(db, "inventory_revision").await?.parse::<i32>()? + 1;
-        let body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":self.items()?});
+        let mut items = self.items()?;
+        if let Some(ops) = &self.ops {
+            ops.probe(&mut items).await?;
+        }
+        let body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":items});
         set(db, "inventory_revision", &rev.to_string()).await?;
         let ack = self.request(Method::PUT, "inventory", body).await?;
         ensure!(ack["accepted_revision"] == rev, "incorrect inventory ack");
@@ -241,8 +294,8 @@ impl Client {
         {
             return Ok(failed("NOT_ALLOWED"));
         }
-        if let Some(ops) = &self.ops {
-            return ops.execute(c).await;
+        if rt == hubs::OPS {
+            return self.operations()?.execute(c).await;
         }
         if rt == "simulated" {
             ensure!(c["target_instance_id"] == "simulated-1", "unknown instance");
@@ -371,7 +424,11 @@ impl Client {
         }
         run_event(db, rid, "running", &V::Null).await?;
         let result = self.guarded(c).await;
-        run_event(db, rid, text(&result["phase"]), &result).await?;
+        let state = match text(&result["phase"]) {
+            "rejected" => "failed",
+            phase => phase,
+        };
+        run_event(db, rid, state, &result).await?;
         Ok(result)
     }
     async fn schedules(&self, db: &mut Conn) -> A<()> {
@@ -383,8 +440,8 @@ impl Client {
             }
             let key = text(&item["instance_id"]);
             let rt = text(&item["runtime_type"]);
-            let since = if let Some(ops) = &self.ops {
-                ops.enabled(key)
+            let since = if rt == hubs::OPS {
+                self.operations()?.enabled(key)
             } else {
                 self.enabled(rt, key)?
             };
@@ -436,7 +493,13 @@ impl Client {
     }
 }
 pub async fn run(a: App) -> A<()> {
-    let args = Args::parse();
+    let mut args = Args::parse();
+    args.configure(&a)?;
+    let _server_lock = if args.check {
+        None
+    } else {
+        Some(singleton::acquire()?)
+    };
     let hub = a.get("HUB_ID", "").to_owned();
     ensure!(valid_id(&hub), "HUB_ID is required");
     let dir = a
@@ -466,6 +529,7 @@ pub async fn run(a: App) -> A<()> {
         credential,
         ops,
         adapters: vec![],
+        sampler: Default::default(),
     };
     if args.migrate_openclaw_state {
         return client.migrate().await;
@@ -484,7 +548,12 @@ pub async fn run(a: App) -> A<()> {
     }
     client.configure(&args).await?;
     if args.check {
-        println!("Hub preflight passed: hub={hub} credential=valid");
+        let adapters = client
+            .adapters
+            .iter()
+            .map(|ad| text(&ad["runtime_type"]))
+            .collect::<Vec<_>>();
+        println!("Hub preflight passed: hub={hub} credential=readable adapters={adapters:?}");
         return Ok(());
     }
     let (_lock, mut db) = journal::open(&client.db, &hub).await?;

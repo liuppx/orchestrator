@@ -8,7 +8,7 @@
 - Backend 维护 Hub 凭证、心跳、inventory、命令、事件和实例目录。Hub 通过 HTTPS 主动连接 Backend，并在本机执行类型明确的命令。
 - OpenClaw Adapter 支持实例发现、创建、启动、停止、删除、模型配置、日志、诊断及 WhatsApp 配对。
 - Codex CLI 与 Claude Code CLI Adapter 支持受限的一次性任务，可由 Hub 本地调度器按计划触发。创建 Runtime 实例时可指定符合该 Runtime 能力的在线 Hub，多台合格机器不会被静默选择。
-- 机器运维工作台支持按清单查看机器信息、服务和计划任务，并执行授权的服务操作、固定发布脚本、健康检查及手动或计划任务。
+- 每台机器可用一个 Hub 同时启用服务清单、计划任务和多种运行时。机器运维工作台展示主机资源及一小时趋势、清单编号、探测时间与陈旧状态，并执行授权的服务操作、固定发布脚本、健康检查及手动或计划任务。
 - Node Registry 的签名 `AgentRuntime` 制品可由生命周期 worker 验签后转成经过 schema 校验的 Hub 命令，安装到匹配 Runtime Adapter 的目标机器。现有 Compose 社区应用继续走受限的单节点部署链。
 - PostgreSQL 保存控制面对象、任务状态、事件和审计元数据。Hub 本地状态与 Runtime 工作目录保存在各自的持久化路径。
 
@@ -27,7 +27,13 @@
 
 ## 主要接口范围
 
-Web 调用 Backend API，不直连 Hub。当前 Runtime 控制台主要使用以下公开接口族：
+Web 调用 Backend API，不直连 Hub。机器操作按登录钱包和机器授权校验。
+
+- `GET /api/v1/public/machines` 返回最近心跳、资源采样、清单和服务观测状态。CPU、内存、根分区的缺失值表示未知。
+- `GET /api/v1/public/machines/{hub_id}/resources` 返回最近一小时的分钟采样。执行历史见同级 `activity`。
+- `POST /api/v1/public/machines/{hub_id}/commands` 需带 `target_instance_id`、`target_revision`、`operation` 和 `request_id`。确认版本来自目标条目，独立于每次轮询增长的 `inventory_revision`。过期或冲突返回 409，调用方应刷新并重新确认。相同请求重发可取回原命令回执。
+
+Runtime 控制台主要使用以下公开接口族。
 
 - `GET /api/v1/public/runtime/providers` 查询当前由 Hub 申报的 Runtime 能力。
 - `GET /api/v1/public/runtime/instances` 查询当前用户可见实例目录和状态。

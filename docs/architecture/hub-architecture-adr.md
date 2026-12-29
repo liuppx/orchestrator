@@ -28,7 +28,7 @@ Hub 主动出站连接 Backend；Backend 不通过 SSH 或公网入站端口连�
 ## 术语与领域边界
 
 - **Backend / Control Plane**：中心工作台和 API，管理用户、组织/项目权限、Hub 注册、实例目录、期望状态、命令队列、观测状态、事件、审计和调度策略。
-- **Hub**：部署在每台受管机器上的常驻服务，以单机身份注册，持有本机 Runtime Adapter，主动向 Backend 拉取工作并回报心跳、清单、状态和事件。一个 Hub 对应一台机器；开发机也走相同协议。客户端对本地状态库持有进程锁，避免同一 Hub 重复运行。
+- **Hub**：部署在每台受管机器上的常驻服务，以单机身份注册，持有本机 Runtime Adapter，主动向 Backend 拉取工作并回报心跳、清单、状态和事件。一个 Hub 对应一台机器；开发机也走相同协议。常驻进程先获取主机级互斥锁，再获取 SQLite 文件锁。服务、任务和多个 Runtime Adapter 共用这一个 Hub。具体边界见[机器运维接入](../operations/machine-operations.md)。
 - **Runtime Adapter**：Hub 内对某类本机 Runtime 的显式适配器。按能力清单暴露发现、检查、生命周期或执行能力；不支持的能力明确返回 unsupported。
 - **Runtime Provider**：现有 API/控制台的能力目录用词，表示可纳管的 Runtime 类型；目标上由各 Hub 上报，具体本机操作由对应 Runtime Adapter 执行。
 - **Runtime Instance**：机器上一个可单独识别和观测的 Runtime 实例。Codex、Claude Code 与 OpenClaw 可以有不同的实例、配置和能力模型，不能假设它们具有完全相同的生命周期接口。

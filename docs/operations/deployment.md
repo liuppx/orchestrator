@@ -51,13 +51,15 @@ bash scripts/starter.sh stop
 
 ## Machine Hub 协议联调
 
-Hub 客户端提供模拟 Adapter 和 OpenClaw typed Adapter，状态库带单进程锁，且每次请求都会从 `0600` 凭证文件读取 token，因此可在保留旧凭证有效期内原子替换文件完成无停机轮换。当前仓库提供本地预检脚本及 systemd user / macOS LaunchAgent 模板；它们覆盖单机安装、启动、重启和日志查看，尚不包含自动升级/回滚、完整进程隔离或远程多机生产验收。真实 staging 验收步骤见[Machine Hub staging 验收](./hub-staging-acceptance.md)。先为机器 Hub 签发凭证，将 token 保存到独立 `0600` 文件，并在 Backend 与 Hub 配置 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL_FILE`、可持久化的 `HUB_CLIENT_STATE_DB`；若启用 DingTalk 实例创建，需在 Hub 设置本机 `HUB_COMMAND_ENCRYPTION_KEY`，并在 Backend 的 `HUB_COMMAND_ENCRYPTION_KEYS` JSON map 中为该 Hub ID 配置同一 key。每台 Hub 应使用独立 key。日常 Hub 运行不需要 `HUB_DATABASE_URL`。Backend 与 Hub 必须指向同一个 `HUB_ID`；非回环地址必须使用 HTTPS。安装服务包后检查本地配置。
+每台受管服务器部署一个 Hub。独立包构建、升级顺序、按机器签发凭证、组合适配器和系统级单元见[机器接入手册](machine-operations.md)。下列用户级服务和 LaunchAgent 是替代安装方式，选择其中一种即可。默认读取 `backend/.env`，从旧单元升级时把原来命令行启用的运行时写入 `HUB_RUNTIME_ADAPTERS`。
+
+Hub 客户端提供模拟 Adapter 和 OpenClaw typed Adapter，状态库带单进程锁，且每次请求都会从 `0600` 凭证文件读取 token，因此可在保留旧凭证有效期内原子替换文件完成无停机轮换。当前仓库提供本地预检脚本及 systemd user / macOS LaunchAgent 模板；它们覆盖单机安装、启动、重启和日志查看，尚不包含自动升级/回滚、完整进程隔离或远程多机生产验收。真实 staging 验收步骤见[Machine Hub staging 验收](./hub-staging-acceptance.md)。先为机器 Hub 签发凭证，将 token 保存到独立 `0600` 文件，并在每台受管机器上配置 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL_FILE`、可持久化的 `HUB_CLIENT_STATE_DB`；若启用 DingTalk 实例创建，需在 Hub 设置本机 `HUB_COMMAND_ENCRYPTION_KEY`，并在 Backend 的 `HUB_COMMAND_ENCRYPTION_KEYS` JSON map 中为该 Hub ID 配置同一 key。每台 Hub 应使用独立 key。日常 Hub 运行不需要 `HUB_DATABASE_URL`。中心 Backend 按各台机器的 `HUB_ID` 配置授权；非回环地址必须使用 HTTPS。安装服务包后检查本地配置。
 
 ```bash
-scripts/run_machine_hub.sh --check --openclaw
+scripts/run_machine_hub.sh --check
 ```
 
-`backend/.env` 由 runner 的工作目录加载。先编辑对应模板，把 `__REPO_ROOT__` 替换为仓库绝对路径；launchd 模板还需把 `__USER_HOME__` 替换为该 macOS 用户的 home 目录。确保服务用户的 `PATH` 能找到 `openclaw`、`ps` 和 `lsof`。当网关重写进程名时，Hub 会核对监听端口所属的 PID，并且仓库、`.env`、本机 Runtime 目录只允许可信用户访问。服务运行时同样会先执行本地预检，再启动 Hub；直接调试可运行 `scripts/run_machine_hub.sh --openclaw --once`。
+`backend/.env` 由 runner 的工作目录加载。先编辑对应模板，把 `__REPO_ROOT__` 替换为仓库绝对路径；launchd 模板还需把 `__USER_HOME__` 替换为该 macOS 用户的 home 目录。确保服务用户的 `PATH` 能找到 `openclaw`、`ps` 和 `lsof`。当网关重写进程名时，Hub 会核对监听端口所属的 PID，并且仓库、`.env`、本机 Runtime 目录只允许可信用户访问。服务运行时同样会先执行本地预检，再启动 Hub；停掉本机常驻 Hub 后可用 `scripts/run_machine_hub.sh --once` 调试一个周期。
 
 Linux systemd user service：
 

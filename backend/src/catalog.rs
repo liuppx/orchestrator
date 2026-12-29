@@ -269,7 +269,7 @@ async fn send(a: &App, h: &str, mut command: V, actor: &str, owner: Option<&str>
     command["idempotency_key"] = json!(key);
     command["trace_id"] = json!(key);
     command["expires_at"] = json!(Utc::now() + Duration::minutes(2));
-    let receipt = hubs::issue(a, h, &command, actor, owner, false).await?;
+    let receipt = hubs::issue(a, h, &command, actor, owner, None).await?;
     for _ in 0..300 {
         let row: V = scalar(
             "SELECT jsonb_build_object( 'status', status, 'result', result_json-> 'result' )

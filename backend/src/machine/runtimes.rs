@@ -233,10 +233,9 @@ impl Client {
                 }
             }
             self.adapters.push(
-                json!({"runtime_type":rt,"adapter_version":"1.0","capabilities":capabilities(rt)}),
+                json!({"runtime_type":rt,"adapter_version":if rt == hubs::OPS {"1.1"} else {"1.0"},"capabilities":capabilities(rt)}),
             );
         }
-        ensure!(!self.adapters.is_empty(), "select an adapter");
         Ok(())
     }
     pub(super) fn discover(&self, rt: &str) -> A<Vec<V>> {

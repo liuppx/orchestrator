@@ -19,7 +19,7 @@ hex = "0.4"
 hmac = "0.12"
 jsonschema = { version = "0.33", default-features = false }
 k256 = "0.13"
-nix = { version = "0.30", features = ["signal", "process", "user"] }
+nix = { version = "0.30", features = ["signal", "process", "user", "fs"] }
 rand = "0.8"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -32,6 +32,7 @@ sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio-rustls", "postgres", "sqlite", "chrono", "json",
 ] }
 subtle = "2"
+sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }

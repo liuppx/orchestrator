@@ -677,6 +677,11 @@
           "title": "Target Instance Id",
           "type": "string"
         },
+        "target_revision": {
+          "description": "Opaque confirmation revision of the operations workload, independent of the poll sequence.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
         "trace_id": {
           "maxLength": 128,
           "minLength": 1,
@@ -962,6 +967,7 @@
               }
             ]
           },
+          "description": "Optional flat host counters. sampled_at is UTC RFC 3339. cpu_percent (0-100) is null during warmup. cpu_count, load_1m, uptime_seconds, memory_total_bytes, memory_available_bytes, disk_total_bytes and disk_available_bytes describe the host and root filesystem. Missing values are unknown.",
           "maxProperties": 64,
           "propertyNames": {
             "maxLength": 64,
@@ -1984,6 +1990,14 @@
           ],
           "default": null,
           "title": "Port"
+        },
+        "probe": {
+          "enum": [
+            "http",
+            "tcp",
+            "none"
+          ],
+          "type": "string"
         },
         "process_id": {
           "anyOf": [

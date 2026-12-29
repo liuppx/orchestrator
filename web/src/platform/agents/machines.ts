@@ -12,10 +12,30 @@ export type Workload = {
   runtime_version: string | null
   deploy_version: string | null
   port: number | null
+  probe?: 'tcp' | 'http' | 'none'
+  target_revision: string
+  stale: boolean
   observed_state: string
   observed_at: string
   capabilities: MachineOperation[]
   schedule: InstanceSchedule | null
+}
+
+export type ResourcePoint = {
+  sampled_at: string
+  cpu_percent: number | null
+  memory_percent: number | null
+  disk_percent: number | null
+}
+
+export type MachineResources = Omit<ResourcePoint, 'sampled_at'> & {
+  sampled_at: string | null
+  memory_total_bytes: number | null
+  memory_available_bytes: number | null
+  disk_total_bytes: number | null
+  disk_available_bytes: number | null
+  load_1m: number | null
+  uptime_seconds: number | null
 }
 
 export type Machine = {
@@ -27,6 +47,12 @@ export type Machine = {
   hub_version: string | null
   cpu_count: number | null
   last_seen_at: string | null
+  protocol_version: string | null
+  inventory_revision: number
+  inventory_captured_at: string | null
+  inventory_stale: boolean
+  resources: MachineResources
+  resources_stale: boolean
   operations_enabled: boolean
   workloads: Workload[]
 }
@@ -47,6 +73,8 @@ export function useMachines(wallet: string | null) {
     queryFn: () => api<Machine[]>('/api/v1/public/machines'),
     enabled: Boolean(wallet),
     refetchInterval: 6000,
+    refetchOnWindowFocus: 'always',
+    retry: false,
   })
 }
 
@@ -59,13 +87,22 @@ export function useMachineOperations(wallet: string | null, id: string) {
     enabled: Boolean(wallet && id),
     refetchInterval: (query) => query.state.data?.some(isActive) ? 2000 : 6000,
   })
+  const resources = useQuery({
+    queryKey: ['machine-resources', wallet, id],
+    queryFn: () => api<ResourcePoint[]>(base + '/resources'),
+    enabled: Boolean(wallet && id),
+    refetchInterval: 30_000,
+  })
   const dispatch = useMutation({
-    mutationFn: (body: { operation: MachineOperation; target_instance_id: string; request_id: string }) =>
+    mutationFn: (body: { operation: MachineOperation; target_instance_id: string; target_revision: string; request_id: string }) =>
       api<{ command_id: string }>(base + '/commands', { method: 'POST', body: JSON.stringify(body) }),
     retry: false,
-    onSettled: () => cache.invalidateQueries({ queryKey: ['machine-history', wallet, id] }),
+    onSettled: () => Promise.all([
+      cache.invalidateQueries({ queryKey: ['machine-history', wallet, id] }),
+      cache.invalidateQueries({ queryKey: ['machines', wallet] }),
+    ]),
   })
-  return { history, dispatch }
+  return { history, resources, dispatch }
 }
 
 export function isActive(event: MachineEvent) {

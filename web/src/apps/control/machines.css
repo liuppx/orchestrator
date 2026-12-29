@@ -59,3 +59,32 @@
   .machine-event time { grid-column: 1 / -1; }
   .machine-actions button { min-height: 38px; }
 }
+.machine-telemetry { color: var(--ink); border-top: 1px solid var(--line); }
+.machine-counters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: 16px 10px; }
+.machine-counters > div { padding-inline: 20px; }
+.machine-counters > div + div { border-left: 1px solid var(--line); }
+.machine-counter, .machine-inventory, .machine-telemetry-note {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+}
+.machine-counter span { display: flex; gap: 6px; align-items: center; font-weight: 550; }
+.machine-counter strong { font-size: 18px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.machine-plot { display: block; width: 100%; height: 32px; color: #398567; margin-block: 6px; }
+.machine-plot rect:hover { fill: var(--ink); }
+.machine-telemetry.is-stale .machine-plot, .machine-telemetry.is-stale .machine-counter { color: var(--muted); }
+.machine-telemetry.is-stale .machine-telemetry-note { color: #805310; }
+.machine-inventory, .machine-counters p, .machine-telemetry-note { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.machine-telemetry-note { padding: 4px 20px 14px; }
+.machine-inventory { padding: 10px 20px; border-top: 1px solid var(--line); }
+.machine-inventory strong { font-weight: 550; color: var(--ink); }
+.machine-event .machine-failure { color: var(--failure); }
+.machine-event .machine-command-id { font-size: 11px; font-family: ui-monospace, monospace; }
+@media (max-width: 640px) {
+  .machine-counters { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
+  .machine-counters > div { padding: 0; display: grid; grid-template-columns: minmax(140px, 1.2fr) 1fr; gap: 2px 14px; }
+  .machine-counters > div + div { border: 0; }
+  .machine-plot { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .machine-counter strong { font-size: 16px; }
+  .machine-telemetry-note, .machine-inventory { padding-inline: 14px; }
+  .machine-title { flex-wrap: wrap; }
+  .machine-title > div:last-child { text-align: left; }
+}

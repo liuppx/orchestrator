@@ -7,10 +7,13 @@ use orchestrator::{App, db, router};
 use reqwest::{Client, RequestBuilder};
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, query as q, query_scalar as scalar};
+use sqlx::{Connection, PgPool, query as q, query_scalar as scalar};
 use std::{collections::HashMap, env, fs, os::unix::fs::PermissionsExt, path::Path};
 use tokio::{net::TcpListener, process::Command};
 use uuid::Uuid;
+
+// The production binary enforces one Hub per host, including --once.
+static HUB_PROCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const WALLET: &str = "0x1234567890123456789012345678901234567890";
 const DID: &str = "did:yeying:wid_12345678901234567890123456789012";
@@ -191,6 +194,7 @@ impl Lab {
         cmd
     }
     async fn cycle(&self, hub: &str, args: &[&str]) {
+        let _guard = HUB_PROCESS.lock().await;
         let root = self.root.path();
         let res = self
             .command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"))
@@ -391,7 +395,8 @@ async fn machine_task() {
     lab.cycle("ops", &args).await;
     let machines = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
     let key = &machines[0]["workloads"][0]["instance_id"];
-    let body = json!({"operation":"run_instance_once","target_instance_id":key,"request_id":Uuid::new_v4().to_string()});
+    let body = json!({"operation":"run_instance_once","target_instance_id":key,"request_id":Uuid::new_v4().to_string(),
+        "target_revision": machines[0]["workloads"][0]["target_revision"]});
     let run = || {
         lab.post("public/machines/ops/commands", body.clone())
             .header("cookie", &cookie)
@@ -457,7 +462,25 @@ async fn runtime_actions() {
     let mock = lab.root.path().join("mock-cli");
     fs::write(&mock,"#!/bin/sh\ncase $1 in --version) exit 0;; exec) test \"$2\" = --json && echo done > \"$4\";; --print) echo '{\"is_error\":false}';; *) exit 1;; esac\n").unwrap();
     fs::set_permissions(mock, fs::Permissions::from_mode(0o700)).unwrap();
-    let cycle = || lab.cycle("runner", &["--codex", "--claude-code", "--openclaw"]);
+    let root = lab.root.path();
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+    let manifest = root.join("mixed.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "[[services]]\nid='api'\nname='API'\ndirectory='{}'",
+            root.display()
+        ),
+    )
+    .unwrap();
+    let args = [
+        "--operations",
+        manifest.to_str().unwrap(),
+        "--codex",
+        "--claude-code",
+        "--openclaw",
+    ];
+    let cycle = || lab.cycle("runner", &args);
     cycle().await;
     for rt in ["codex", "claude-code", "openclaw"] {
         let mut body = json!({
@@ -654,4 +677,235 @@ async fn hub_rotation_fences_late_results_and_replays() {
     .await;
     request(claim(), 401).await;
     lab.cleanup().await
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn one_hub_per_server_even_with_different_ids_and_databases() {
+    let lab = Lab::setup().await;
+    lab.enroll("ops").await;
+    lab.enroll("second").await;
+    let _guard = HUB_PROCESS.lock().await;
+    let root = lab.root.path();
+    let client = |id: &str| {
+        let mut cmd = lab.command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"));
+        cmd.env("HUB_ID", id)
+            .env("HUB_BACKEND_URL", &lab.base)
+            .env("HUB_CREDENTIAL_FILE", root.join(id))
+            .env("HUB_CLIENT_STATE_DB", root.join(format!("{id}.sqlite3")))
+            .kill_on_drop(true);
+        cmd
+    };
+    let mut first = client("ops").spawn().unwrap();
+    for _ in 0..100 {
+        if scalar::<_, i32>("SELECT inventory_revision FROM machine_hubs WHERE id='ops'")
+            .fetch_one(&lab.pg)
+            .await
+            .unwrap()
+            > 0
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    }
+    let host: V = scalar("SELECT to_jsonb(h) FROM machine_hubs h WHERE id='ops'")
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    assert_eq!(host["metadata_json"]["adapters"], json!([]));
+    assert_eq!(host["inventory_json"]["instances"], json!([]));
+    assert!(host["metadata_json"]["resources"]["sampled_at"].is_string());
+    assert!(
+        client("second")
+            .arg("--check")
+            .output()
+            .await
+            .unwrap()
+            .status
+            .success()
+    );
+    let duplicate = client("second").arg("--once").output().await.unwrap();
+    assert!(!duplicate.status.success());
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("one Hub per server"));
+    assert!(!root.join("second.sqlite3").exists());
+    first.kill().await.unwrap();
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+    let manifest = root.join("empty.toml");
+    fs::write(&manifest, "").unwrap();
+    let restart = client("ops")
+        .env("HUB_OPERATIONS_FILE", &manifest)
+        .env("HUB_RUNTIME_ADAPTERS", "openclaw")
+        .arg("--once")
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        restart.status.success(),
+        "{}",
+        String::from_utf8_lossy(&restart.stderr)
+    );
+    let rev: i32 = scalar("SELECT inventory_revision FROM machine_hubs WHERE id='ops'")
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    assert!(i64::from(rev) > host["inventory_revision"].as_i64().unwrap());
+    let adapters: V = scalar("SELECT metadata_json->'adapters' FROM machine_hubs WHERE id='ops'")
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    assert_eq!(adapters[0]["runtime_type"], "yeying-operations");
+    assert_eq!(adapters[1]["runtime_type"], "openclaw");
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn machine_samples_health_freshness_and_command_fencing() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let root = lab.root.path();
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+    let dir = root.join("api-service-v2");
+    fs::create_dir_all(dir.join("scripts")).unwrap();
+    fs::write(dir.join("scripts/starter.sh"), "echo $1 >> actions").unwrap();
+    let server =
+        serve(Router::new().route("/ready", axum::routing::get(|| async { "not forwarded" })))
+            .await;
+    let port = server.rsplit_once(':').unwrap().1;
+    let manifest = root.join("manifest.toml");
+    fs::write(&manifest, format!("[[services]]\nid='api'\nname='API'\ndirectory='{}'\nport={port}\nhealth_path='/ready'\nactions=['restart']",dir.display())).unwrap();
+    let args = ["--operations", manifest.to_str().unwrap(), "--openclaw"];
+    lab.cycle("ops", &args).await;
+    let machines = || lab.get("public/machines").header("cookie", &cookie);
+    let data = request(machines(), 200).await;
+    let machine = &data[0];
+    let item = &machine["workloads"][0];
+    assert_eq!(machine["status"], "online");
+    assert_eq!(machine["inventory_stale"], false);
+    assert_eq!(machine["resources_stale"], false);
+    assert_eq!(machine["inventory_revision"], 1);
+    assert_eq!(item["stale"], false);
+    assert_eq!(item["probe"], "http");
+    assert_eq!(item["observed_state"], "running");
+    assert_eq!(item["runtime_version"], "v2");
+    assert!(!machine.to_string().contains("not forwarded"));
+    assert!(!machine.to_string().contains(root.to_str().unwrap()));
+    let types = request(
+        lab.get("public/runtime/hubs").header("cookie", &cookie),
+        200,
+    )
+    .await;
+    assert_eq!(
+        types["items"][0]["runtime_types"],
+        json!(["yeying-operations", "openclaw"])
+    );
+    let history = || {
+        lab.get("public/machines/ops/resources")
+            .header("cookie", &cookie)
+    };
+    request(
+        lab.get("public/machines/other/resources")
+            .header("cookie", &cookie),
+        404,
+    )
+    .await;
+    let points = request(history(), 200).await;
+    assert_eq!(points.as_array().unwrap().len(), 1);
+    assert!(points[0]["cpu_percent"].is_null());
+    let command = |revision: &V| {
+        lab.post(
+            "public/machines/ops/commands",
+            json!({
+                "operation":"restart_instance","target_instance_id":item["instance_id"],
+                "target_revision":revision,"request_id":Uuid::new_v4()
+            }),
+        )
+        .header("cookie", &cookie)
+    };
+    let revision = &item["target_revision"];
+    request(command(&V::Null), 422).await;
+    request(command(&json!("0".repeat(64))), 409).await;
+    let token = fs::read_to_string(root.join("ops")).unwrap();
+    let inventory: V = scalar("SELECT inventory_json FROM machine_hubs WHERE id='ops'")
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    let put = |snapshot: V| {
+        lab.http
+            .put(format!("{}/api/v1/internal/hubs/ops/inventory", lab.base))
+            .json(&snapshot)
+            .bearer_auth(&token)
+    };
+    q("UPDATE machine_hubs SET inventory_received_at=now()-interval '2 minutes'")
+        .execute(&lab.pg)
+        .await
+        .unwrap();
+    request(put(inventory.clone()), 200).await;
+    let expired = request(machines(), 200).await;
+    assert_eq!(expired[0]["inventory_stale"], true);
+    assert_eq!(expired[0]["status"], "online");
+    request(command(revision), 409).await;
+    let mut next = inventory.clone();
+    next["revision"] = json!(2);
+    next["instances"][0]["observed_at"] = json!(Utc::now() - Duration::minutes(2));
+    request(put(next), 200).await;
+    let stale = request(machines(), 200).await;
+    assert_eq!(stale[0]["inventory_stale"], false);
+    assert_eq!(stale[0]["workloads"][0]["stale"], true);
+    request(command(revision), 409).await;
+    q("UPDATE machine_hubs SET last_seen_at=now()-interval '2 minutes'")
+        .execute(&lab.pg)
+        .await
+        .unwrap();
+    let mut next = inventory;
+    next["revision"] = json!(3);
+    request(put(next), 200).await;
+    assert_eq!(request(machines(), 200).await[0]["status"], "offline");
+    request(command(revision), 409).await;
+    // Resume with the same SQLite sequence as the accepted inventory.
+    let mut db = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(root.join("runtime/hub-client/ops/state.sqlite3")),
+    )
+    .await
+    .unwrap();
+    q("UPDATE hub_client_meta SET value='3' WHERE key='inventory_revision'")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    drop(db);
+    lab.cycle("ops", &args).await;
+    let receipt = request(command(revision), 202).await;
+    fs::write(dir.join(".first-install-pending"), "").unwrap();
+    lab.cycle("ops", &args).await;
+    let activity = || {
+        lab.get("public/machines/ops/activity")
+            .header("cookie", &cookie)
+    };
+    let events = request(activity(), 200).await;
+    assert_eq!(events[0]["id"], receipt["command_id"]);
+    assert_eq!(events[0]["status"], "rejected");
+    assert_eq!(events[0]["error_code"], "STALE_TARGET");
+    assert!(!dir.join("actions").exists());
+    fs::remove_file(dir.join(".first-install-pending")).unwrap();
+    lab.cycle("ops", &args).await;
+    request(command(revision), 202).await;
+    lab.cycle("ops", &args).await;
+    assert_eq!(
+        fs::read_to_string(dir.join("actions")).unwrap(),
+        "restart\n"
+    );
+    assert_eq!(request(activity(), 200).await[0]["status"], "succeeded");
+
+    request(command(revision), 202).await;
+    let claim = || lab.get("internal/hubs/ops/commands").bearer_auth(&token);
+    let claimed = request(claim(), 200).await;
+    assert_eq!(claimed["commands"][0]["target_revision"], *revision);
+    q("UPDATE machine_hub_commands SET lease_expires_at=now()-interval '1 second' WHERE status='running'")
+        .execute(&lab.pg).await.unwrap();
+    assert_eq!(request(activity(), 200).await[0]["status"], "unknown");
+    assert_eq!(request(claim(), 200).await["commands"], json!([]));
+    assert_eq!(request(activity(), 200).await[0]["status"], "unknown");
+    lab.cleanup().await;
 }

@@ -8,6 +8,8 @@
 # name = "Router 网关"
 # directory = "/opt/deploy/router"   # 指向 router-service-v版本号 的活动软链接
 # port = 8080                       # 可选，仅检测本机 127.0.0.1 上的指定 TCP 端口
+# health_path = "/ready"            # 可选，需指定 port。仅 GET 本机回环地址，1 秒内 HTTP 2xx 表示就绪
+#                                   # 不跟随重定向，不上传响应正文。不要填写域名、查询参数或凭证。
 # actions = []                      # 只读接入。按实际支持改成 ["start", "stop", "restart"]
 # health_check = false              # true 开放 scripts/health-check.sh --level all
 # timeout_seconds = 300             # 单次启停或发布上限 1 到 900 秒，健康检查另限 60 秒

@@ -23,6 +23,9 @@ struct Service {
     timeout_seconds: u64,
     directory: PathBuf,
     port: Option<u16>,
+    // An omitted probe must preserve existing manifest hashes and schedule IDs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    health_path: Option<String>,
     #[serde(default)]
     actions: Vec<String>,
     #[serde(default)]
@@ -56,6 +59,7 @@ enum Entry {
 pub(super) struct Operations {
     items: BTreeMap<String, Entry>,
     markers: PathBuf,
+    local: reqwest::Client,
 }
 fn approved(p: &Path) -> bool {
     p.is_absolute()
@@ -73,6 +77,22 @@ fn valid_version(s: &str) -> bool {
         && s.len() <= 128
         && s.bytes()
             .all(|x| x.is_ascii_alphanumeric() || b".+_-".contains(&x))
+}
+fn valid_health_path(path: &str) -> bool {
+    path.len() <= 128
+        && path.starts_with('/')
+        && !path.contains("//")
+        && !path.split('/').any(|s| s == "." || s == "..")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+}
+async fn http_ready(local: &reqwest::Client, port: u16, path: &str) -> bool {
+    local
+        .get(format!("http://127.0.0.1:{port}{path}"))
+        .send()
+        .await
+        .is_ok_and(|response| response.status().is_success())
 }
 fn state(s: &Service) -> &'static str {
     if !s.directory.is_dir() {
@@ -110,6 +130,12 @@ impl Operations {
                         s.directory.is_absolute() && s.port != Some(0),
                         "invalid service path or port"
                     );
+                    if let Some(path) = &s.health_path {
+                        ensure!(
+                            s.port.is_some() && valid_health_path(path),
+                            "health_path requires a local port and an absolute HTTP path"
+                        );
+                    }
                     for (i, x) in s.actions.iter().enumerate() {
                         ensure!(
                             matches!(x.as_str(), "start" | "stop" | "restart")
@@ -166,6 +192,11 @@ impl Operations {
             items.insert(format!("ops.{key}.{}", &digest(body)[..16]), item);
         }
         Ok(Self {
+            local: reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Wait::from_secs(1))
+                .build()?,
             items,
             markers: db.with_file_name(format!(
                 "{}.schedules",
@@ -190,6 +221,13 @@ impl Operations {
                 v["workload_type"] = json!("service");
                 v["deployment_mode"] = json!("service");
                 v["port"] = json!(s.port);
+                v["probe"] = json!(if s.health_path.is_some() {
+                    "http"
+                } else if s.port.is_some() {
+                    "tcp"
+                } else {
+                    "none"
+                });
                 v["runtime_version"] = json!(ver);
                 v["deploy_version"] = json!(s.deploy_version);
                 v["observed_state"] = json!(state(s));
@@ -238,14 +276,54 @@ impl Operations {
             .map(|(k, v)| self.describe(k, v))
             .collect()
     }
+    // Inventory probes are read-only and independent of command-triggered health scripts.
+    // Limit concurrency even when a whole machine is unhealthy.
+    pub async fn probe(&self, items: &mut [V]) -> A<()> {
+        for batch in items.chunks_mut(16) {
+            let mut probes = tokio::task::JoinSet::new();
+            for (index, item) in batch.iter().enumerate() {
+                if item["runtime_type"] != OPS
+                    || item["probe"] != "http"
+                    || item["observed_state"] != "running"
+                {
+                    continue;
+                }
+                if let Some(Entry::Service(service)) = self.items.get(text(&item["instance_id"]))
+                    && let (Some(port), Some(path)) = (service.port, service.health_path.clone())
+                {
+                    let local = self.local.clone();
+                    probes.spawn(async move {
+                        (index, http_ready(&local, port, &path).await, Utc::now())
+                    });
+                }
+            }
+            while let Some(result) = probes.join_next().await {
+                let (index, ready, at) = result?;
+                batch[index]["observed_at"] = json!(at);
+                if !ready {
+                    batch[index]["observed_state"] = json!("degraded");
+                }
+            }
+        }
+        Ok(())
+    }
     pub async fn execute(&self, c: &V) -> A<V> {
         let key = text(&c["target_instance_id"]);
         let op = text(&c["operation"]);
         let Some(item) = self.items.get(key) else {
             return Ok(failed("NOT_ALLOWED"));
         };
-        if !list(&self.describe(key, item)["capabilities"]).contains(&c["operation"]) {
+        let mut current = self.describe(key, item);
+        if !list(&current["capabilities"]).contains(&c["operation"]) {
             return Ok(failed("NOT_ALLOWED"));
+        }
+        if let Some(revision) = c["target_revision"].as_str() {
+            self.probe(std::slice::from_mut(&mut current)).await?;
+            if hubs::target_revision(&current) != revision {
+                return Ok(
+                    json!({"phase":"rejected","error_code":"STALE_TARGET","observed_state":"unknown"}),
+                );
+            }
         }
         match item {
             Entry::Task(t) => {
@@ -331,6 +409,12 @@ impl Operations {
                 {
                     return Ok(failed("PORT_STATE_MISMATCH"));
                 }
+                if op != "stop_instance"
+                    && let (Some(port), Some(path)) = (s.port, &s.health_path)
+                    && !http_ready(&self.local, port, path).await
+                {
+                    return Ok(failed("HTTP_HEALTH_FAILED"));
+                }
             }
         }
         Ok(success(text(&self.describe(key, item)["observed_state"])))
@@ -341,4 +425,54 @@ async fn script(path: &Path, args: &[&str], cwd: &Path, secs: u64) -> A<i32> {
     let mut cmd = clean("/bin/bash");
     cmd.arg(path).args(args).current_dir(cwd);
     process(cmd, secs).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, response::Redirect, routing::get};
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn http_probe_is_local_read_only_and_blocks_changed_targets() {
+        for invalid in [
+            "//example.org",
+            "http://example.org",
+            "/a/../b",
+            "/a?key=1",
+            "/a#x",
+        ] {
+            assert!(!valid_health_path(invalid));
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = Router::new()
+            .route("/ready", get(|| async { "private" }))
+            .route("/redirect", get(|| async { Redirect::temporary("/ready") }));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+        let path = root.join("ops.toml");
+        let script = root.join("scripts/starter.sh");
+        write_private(&script, b"echo changed > marker").unwrap();
+        let cfg = format!(
+            "[[services]]\nid='api'\nname='API'\ndirectory='{}'\nport={port}\nhealth_path='/redirect'\nactions=['restart']",
+            root.display()
+        );
+        write_private(&path, cfg.as_bytes()).unwrap();
+        let ops = Operations::load(&path, &root.join("state.db")).unwrap();
+        let mut items = ops.items();
+        assert_eq!(items[0]["observed_state"], "running");
+        let command = json!({"target_instance_id":items[0]["instance_id"],"operation":"restart_instance",
+            "target_revision":hubs::target_revision(&items[0])});
+        ops.probe(&mut items).await.unwrap();
+        assert_eq!(items[0]["observed_state"], "degraded");
+        assert!(!items[0].to_string().contains("redirect"));
+        assert_eq!(
+            ops.execute(&command).await.unwrap()["error_code"],
+            "STALE_TARGET"
+        );
+        assert!(!root.join("marker").exists());
+    }
 }

@@ -34,23 +34,22 @@ curl --fail-with-body -sS "$BACKEND_URL/api/v1/internal/hubs/hub-staging-b/crede
 
 ## 2. 两台 Hub 预检与启动
 
-在每台主机分别设置以下变量。路径必须是该主机自己的持久卷，不能共用 NFS 状态库：
+在两台独立主机各部署一个 Hub。将下列配置写入各自安装目录的 `backend/.env`。路径必须是该主机自己的持久卷，不能共用 NFS 状态库。
 
 ```bash
-export HUB_ID=hub-staging-a                 # B 主机改为 hub-staging-b
-export HUB_BACKEND_URL=https://staging.example.com
-export HUB_CREDENTIAL_FILE=/var/lib/orchestrator/hub/credential
-export HUB_CLIENT_STATE_DB=/var/lib/orchestrator/hub/state.sqlite3
-export HUB_OPENCLAW_RUNTIME_DIR=/var/lib/orchestrator/openclaw-runtime
-export HUB_OPENCLAW_INSTANCES_ROOT=/var/lib/orchestrator/openclaw-instances
-export HUB_OPENCLAW_STATE_FILE=/var/lib/orchestrator/openclaw-state.json
-export HUB_OPENCLAW_SECRET_STORE_DIR=/var/lib/orchestrator/openclaw-secrets
-export HUB_OPENCLAW_COMMAND_TIMEOUT_SECONDS=300
-
-scripts/run_machine_hub.sh --check --openclaw
+HUB_ID=hub-staging-a                 # B 主机改为 hub-staging-b
+HUB_BACKEND_URL=https://staging.example.com
+HUB_CREDENTIAL_FILE=/var/lib/orchestrator/hub/credential
+HUB_CLIENT_STATE_DB=/var/lib/orchestrator/hub/state.sqlite3
+HUB_RUNTIME_DIR=/var/lib/orchestrator
+HUB_RUNTIME_ADAPTERS=openclaw
+HUB_OPENCLAW_INSTANCES_ROOT=/var/lib/orchestrator/openclaw-instances
+HUB_OPENCLAW_STATE_FILE=/var/lib/orchestrator/openclaw-state.json
+HUB_OPENCLAW_SECRET_STORE_DIR=/var/lib/orchestrator/openclaw-secrets
+HUB_OPENCLAW_COMMAND_TIMEOUT_SECONDS=300
 ```
 
-预检必须通过，随后用 systemd user 或 LaunchAgent 启动常驻 Hub。记录启动时间、Hub 版本、hostname、OS、Adapter capabilities，并在 Backend 数据库确认两台 Hub 都是 `online`。两台 Hub 的 inventory revision 应各自从 1 开始递增，不能互相覆盖。
+使用服务账号执行 `scripts/run_machine_hub.sh --check`，确认预检列出 `openclaw`。按[接入手册](machine-operations.md)选择一个服务单元常驻。验证同机再次运行 `scripts/run_machine_hub.sh --once` 会被拒绝，原有进程保持在线。记录启动时间、Hub 版本、hostname、OS、Adapter capabilities，并在 Backend 数据库确认两台 Hub 都是 `online`。两台 Hub 的 inventory revision 应各自从 1 开始递增，不能互相覆盖。
 
 ## 3. 自动化只读预检
 
