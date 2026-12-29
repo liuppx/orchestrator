@@ -440,7 +440,7 @@ pub(super) async fn handle(r: &Request, p: &[&str], w: &str) -> Result<Response>
     }
     if p == ["runtime", "hubs"] {
         let mut items = vec![];
-        let managed = a.operators(w);
+        let managed = hubs::managed(a, w).await?;
         let counts: Vec<(String, i64)> = sqlx::query_as(
             "SELECT node_id, count(*) FROM agent_instances
             WHERE lower(owner_id)=lower($1)

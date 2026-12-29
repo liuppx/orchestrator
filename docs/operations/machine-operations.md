@@ -6,7 +6,7 @@
 
 ## 当前能力边界
 
-- 机器列表由 Backend 的 HUB_MACHINE_OPERATORS 完整钱包地址 allowlist 控制。未列出的账户看不到机器。
+- 中心通过完整钱包地址控制接入和运维权限。`HUB_ENROLLMENT_ADMINS` 控制新增机器，`HUB_MACHINE_OPERATORS` 按机器指定操作人员。
 - 服务与任务只来自本机 `HUB_OPERATIONS_FILE` 指向的清单。未配置任何适配器时，Hub 只上报机器信息和空清单。
 - 每台机器的 Machine Hub 必须使用自己的 HUB_ID、短期凭证、SQLite 状态库和配置文件。不要复制其他机器的凭证或本地状态。
 - 服务操作只调用本地模块的 scripts/starter.sh start|stop|restart。若配置了健康检查，再调用 scripts/health-check.sh --level all。控制台显示检查结果、退出码和安全错误码，不显示脚本 stdout、stderr 或日志文件内容。
@@ -20,15 +20,22 @@ deploy_instance 只调用本机 manifest 中配置的一个固定发布脚本和
 
 ## 1. 部署 Backend 和配置机器授权
 
-从上一版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0011_machine_observations`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
+从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0012_machine_enrollment`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
 
-Backend 使用 PostgreSQL，并完成 SQL 迁移。backend/.env 中必须配置非默认的高熵 HUB_SESSION_SECRET 和 HUB_MACHINE_OPERATORS，并满足其他 Backend 生产配置。
+Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中配置非默认的高熵 `HUB_SESSION_SECRET`，并按需要配置以下授权。
 
 例如，下面的值仅演示格式：
 
+    HUB_PUBLIC_BASE_URL=https://orchestrator.example.com
+    HUB_ENROLLMENT_ADMINS='["0x0123456789abcdef0123456789abcdef01234567"]'
     HUB_MACHINE_OPERATORS='{"prod-router-01":["0x0123456789abcdef0123456789abcdef01234567"]}'
 
-钱包身份和通行证身份最终都按登录会话里的完整钱包地址匹配。不要写短地址、用户名或 DID。修改授权后重启 Backend。allowlist 为空时所有用户都无权查看机器。
+钱包身份和通行证身份最终都按登录会话里的完整钱包地址匹配。不要写短地址、用户名或 DID。修改授权后重启所有 Backend 副本。两项授权均为空时，控制台不显示机器。
+
+- `HUB_ENROLLMENT_ADMINS` 默认为空。列出的管理员可以签发和撤销自己的接入码，并管理自己接入的机器。其他管理员不会自动获得权限。移除管理员后，其未兑换的接入码不能再用于接入，默认的创建者权限也随之失效。移除前应先撤销未用码。
+- `HUB_MACHINE_OPERATORS` 中若存在某个机器 ID，完全以该条目为准，即使显式配置为空数组。只有同时拥有接入权限和该机器授权的钱包才可为该预留 ID 签发接入码。已有 Hub 的凭证仍由内部管理员接口轮换。
+- 反向代理需要将控制台 API 和 Hub 的 `POST /api/v1/internal/hubs/{hub_id}/enroll`、心跳、清单、命令、租约和事件路由转到 Backend。保留 Authorization 头，关闭接入请求和响应正文日志。凭证管理接口仍只允许受控运维网络访问。
+
 
 内置授权粒度为机器级。被授权的钱包能对 manifest 开放的该机器能力执行操作。当前没有组织角色、服务级 RBAC、审批流或多人会签。生产授权变更应走现有配置评审流程并留存变更记录。
 
@@ -40,7 +47,37 @@ Backend 使用 PostgreSQL，并完成 SQL 迁移。backend/.env 中必须配置�
 scripts/package_machine_hub.sh /tmp/orchestrator-artifacts
 ```
 
-包名包含构建目标和 Git 提交号。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator`。包内只有 Hub 二进制、启动脚本、配置模板和服务模板。也可从已有完整服务包运行同一个启动脚本。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
+包名包含构建目标和 Git 提交号。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator`。包内只有 Hub 二进制、启动脚本、首次安装脚本、配置模板和服务模板。也可从已有完整服务包运行同一个启动脚本。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
+
+### 2.1 从控制台首次接入
+
+1. 在目标服务器用专用普通账号解压已校验的独立包。将包放在可长期保留、账号可写的目录。Linux 常驻安装使用 systemd 用户单元，需已登录该账号并由管理员执行一次 `sudo loginctl enable-linger <服务账号>`。主目录和安装目录请使用字母、数字、点、短横线、下划线和斜杠。
+2. 在控制台「机器运维 → 添加机器」填写新 ID。使用 1 到 64 位小写字母、数字、点和短横线，首字符为字母或数字。生成接入码。同一 ID 同时只允许一份有效接入码。
+3. 进入解压目录，核对控制台提供的 HTTPS 地址和机器 ID，执行复制的命令。等终端提示后单独粘贴接入码，不把码写入命令参数、配置、聊天或工单。安装脚本禁止以 root 运行。
+4. 控制台先显示已兑换，收到机器心跳后显示在线。点击「查看机器」核对主机名和清单。首次接入仅上报主机资源，按第 3 节启用服务清单。
+
+Linux 常驻方式的命令示例和检查方法如下。
+
+```bash
+./scripts/install_machine_hub.sh 'https://orchestrator.example.com' prod-router-01
+systemctl --user status orchestrator-machine-hub.service
+journalctl --user -u orchestrator-machine-hub.service -f
+```
+
+macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts/install_machine_hub.sh --foreground 'https://orchestrator.example.com' prod-router-01`。前台方式不安装系统单元。回环地址只适用于控制台与 Hub 在同一机器的本地试验。
+
+脚本在安装目录生成 `backend/.env`，在 `~/.local/state/orchestrator/hub-client/<机器 ID>/` 保留 `credential` 和 `state.sqlite3`。长期凭证默认 90 天过期，请记录安装输出中的到期时间，提前按下节轮换。保留配置和本机目录，重启时使用已有服务或 `scripts/run_machine_hub.sh`。升级时不要重复执行首次安装。
+
+**接入异常处理**
+
+- 10 分钟内未兑换的码可以在「添加机器 → 待接入」主动撤销。关闭弹窗后无法再次读取原码。撤销或到期后为同一 ID 重新生成。
+- 报告配置、凭证、服务单元或现有进程冲突时先检查已有安装。不要删除 SQLite 或启动第二个 Hub。安装脚本在发现已有安装时会退出。
+- 若兑换后网络中断或磁盘写入失败，检查控制台机器记录、`credential` 和 `backend/.env`。已登记且凭证缺失时，通过内部管理接口撤销未交付凭证，再按下节手动轮换并恢复配置。若已落盘，仅修复配置或服务单元即可。已兑换的码不能再次使用。
+- 登记只绑定 ID 和持码者。应通过可信渠道传递接入码，并在开放操作前逐台核对真实主机。发现错误机器时撤销对应机器凭证，撤销未用的接入码不会停用已接入的 Hub。
+
+### 2.2 手动接入和凭证轮换
+
+如果采用系统级单元或自定义路径，可选用以下流程。已完成 2.1 的机器应沿用原有路径和用户级单元。
 
 每台机器只保留一个服务单元。升级前停止旧 Hub，保留本机的 ID、凭证、SQLite 和 Runtime 目录。不同服务器不能复制同一份身份与状态。为 Hub 使用独立系统账号，避免以 root 常驻。只授予它读取目标发布目录、执行目标模块 starter/health-check，以及运行批准的脚本所需权限。不要给 Hub 通用免密 root shell。
 
@@ -147,7 +184,7 @@ Orchestrator 里新建的任务计划默认为暂停，必须由授权人员点�
 
 ## 5. 常驻运行与值班
 
-Linux 服务器可直接使用包内的[系统级服务单元](../../deploy/systemd/system/orchestrator-machine-hub.service)。示例使用 `/opt/deploy/orchestrator` 和 `orchestrator` 账号。自定义安装位置、账号或 CLI 搜索路径时，先调整单元。若已启用用户级服务，请先停用旧单元。每台服务器仅启用一种常驻方式。
+已按 2.1 安装的机器使用 `systemctl --user restart orchestrator-machine-hub.service` 重新加载 Hub 配置。手动安装的 Linux 服务器可直接使用包内的[系统级服务单元](../../deploy/systemd/system/orchestrator-machine-hub.service)。示例使用 `/opt/deploy/orchestrator` 和 `orchestrator` 账号。自定义安装位置、账号或 CLI 搜索路径时，先调整单元。若已启用用户级服务，请先停用旧单元。每台服务器仅启用一种常驻方式。
 
 ```bash
 cd /opt/deploy/orchestrator

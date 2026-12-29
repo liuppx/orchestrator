@@ -88,3 +88,24 @@
   .machine-title { flex-wrap: wrap; }
   .machine-title > div:last-child { text-align: left; }
 }
+
+.machine-confirm.enroll { width: min(510px, 94vw); max-height: 92dvh; overflow-y: auto; color: var(--ink); font-size: 14px; text-align: left; }
+.enroll .enroll-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: nowrap; margin-top: 12px; }
+.enroll header.enroll-row, .enroll h2 { margin: 0; }
+.enroll section, .enroll form { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+.enroll label, .enroll strong { font-weight: 600; }
+.enroll form input { margin-top: 8px; }
+.enroll p, .enroll span, .enroll .enroll-mode { font-size: 13px; font-weight: 400; line-height: 1.65; color: var(--muted); }
+.enroll .enroll-mode { display: flex; gap: 6px; align-items: center; margin-top: 10px; cursor: pointer; }
+.enroll code { display: block; user-select: all; padding: 12px; background: var(--canvas); border-radius: 6px; font: 12px/1.6 ui-monospace, monospace; overflow-wrap: anywhere; margin: 12px 0; }
+.enroll .enroll-row code { margin: 0; flex: 1; min-width: 0; }
+.enroll form button, .enroll footer { margin-top: 16px; }
+.enroll footer { text-align: right; }
+.enroll p[role=alert] { color: var(--failure); }
+.enroll .enroll-result { display: block; padding: 16px; background: #eaf4ed; color: var(--healthy); border-radius: 8px; }
+.enroll button { flex-shrink: 0; }
+@media (max-width: 560px) {
+  .machine-confirm.enroll { padding: 16px; }
+  .machines .page-heading { flex-wrap: wrap; }
+  .enroll .enroll-row { flex-wrap: wrap; }
+}

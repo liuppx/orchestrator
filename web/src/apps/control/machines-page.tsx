@@ -8,6 +8,7 @@ import { isActive, useMachineOperations, useMachines } from '../../platform/agen
 import type { Machine, MachineEvent, MachineOperation, Workload } from '../../platform/agents/machines'
 import { usePlatformSession } from '../../platform/auth/queries'
 import { scheduleLabel } from '../../platform/core/schedule'
+import { MachineEnrollment } from './machine-enrollment'
 import { ResourceStrip } from './machine-resources'
 import './machines.css'
 
@@ -200,16 +201,20 @@ export function MachinesPage() {
     <div className="control-page machines">
       <header className="page-heading">
         <div><h1>机器运维</h1><p>选择目标机器，检查服务、部署版本或运行任务。</p></div>
-        <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>
-          <RefreshCw className={query.isFetching ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />刷新机器
-        </Button>
+        <div className="machine-actions">
+          <MachineEnrollment key={session.walletId} wallet={session.walletId} machines={machines}
+            select={(id) => { setSelectedId(id); setSearch('') }} />
+          <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>
+            <RefreshCw className={query.isFetching ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />刷新机器
+          </Button>
+        </div>
       </header>
       {query.error && <div role="alert" className="inline-error">无法更新机器信息，已暂停操作。{query.error.message}</div>}
       {query.isLoading && <div className="surface-section empty-state">正在读取机器清单…</div>}
       {query.isSuccess && !machines.length &&
         <div className="surface-section empty-state"><Server /><div>
           <strong>当前钱包暂无已授权的机器</strong>
-          <span>请管理员为机器签发凭证，并在控制面配置 HUB_MACHINE_OPERATORS 绑定当前钱包。</span>
+          <span>接入管理员可以添加机器。已有机器请联系管理员授权当前钱包。</span>
         </div></div>}
       {!!machines.length && <div className="machine-layout">
         <aside className="surface-section machine-list" aria-label="机器列表">

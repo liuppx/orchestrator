@@ -173,6 +173,7 @@ impl App {
         {
             vars.insert("HUB_SESSION_SECRET".into(), random(48));
             vars.remove("HUB_MACHINE_OPERATORS");
+            vars.remove("HUB_ENROLLMENT_ADMINS");
         }
         for k in [
             "HUB_MACHINE_OPERATORS",
@@ -185,6 +186,16 @@ impl App {
                     "invalid {k}"
                 );
             }
+        }
+        if let Some(value) = vars.get("HUB_ENROLLMENT_ADMINS").filter(|s| !s.is_empty()) {
+            let admins = serde_json::from_str::<Vec<String>>(value)
+                .map_err(|_| anyhow::anyhow!("invalid HUB_ENROLLMENT_ADMINS"))?;
+            anyhow::ensure!(
+                admins.iter().all(|w| w.len() == 42
+                    && w.starts_with("0x")
+                    && w[2..].bytes().all(|b| b.is_ascii_hexdigit())),
+                "invalid enrollment wallet"
+            );
         }
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
@@ -399,6 +410,7 @@ async fn dispatch(
             let session = auth::session(&req)?;
             let wallet = text(&session["wallet_id"]);
             match p {
+                ["machine-enrollments", ..] => hubs::enrollment::console(&req, p, wallet).await?,
                 ["machines", ..] => hubs::machines(&req, p, wallet).await?,
                 ["runtime", ..] | ["agent", "instances", ..] => {
                     catalog::handle(&req, p, wallet).await?

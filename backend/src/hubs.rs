@@ -1,5 +1,7 @@
 use super::*;
+pub(super) mod enrollment;
 mod observations;
+pub(super) use enrollment::managed;
 pub(crate) use observations::revision as target_revision;
 use sqlx::PgConnection;
 pub(super) const OPS: &str = "yeying-operations";
@@ -116,8 +118,44 @@ async fn audit(
     .await?;
     Ok(())
 }
+async fn issue_credential(c: &mut PgConnection, h: &str, actor: &str, seconds: i64) -> Result<V> {
+    let n: i64 = scalar(
+        "SELECT count(*) FROM machine_hub_credentials
+                 WHERE hub_id=$1 AND status= 'active' AND expires_at>now()",
+    )
+    .bind(h)
+    .fetch_one(&mut *c)
+    .await?;
+    check(n < 3, 409, "maximum three active credentials")?;
+    let cid = id();
+    let token = random(48);
+    let expires = Utc::now() + Duration::seconds(seconds);
+    q(
+        "INSERT INTO machine_hub_credentials(id, hub_id, token_digest, status,
+                 expires_at, created_at) VALUES($1, $2, $3, 'active', $4, now())",
+    )
+    .bind(&cid)
+    .bind(h)
+    .bind(digest(&token))
+    .bind(expires)
+    .execute(&mut *c)
+    .await?;
+    audit(
+        c,
+        actor,
+        "hub.credential.issue",
+        &format!("hub/{h}/credentials/{cid}"),
+        json!({"expires_at":expires}),
+    )
+    .await?;
+    Ok(json!({"hub_id":h,"credential_id":cid,"token":token,"expires_at":expires}))
+}
+
 pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response> {
     check(valid_id(h), 404, "Hub not found")?;
+    if p == ["enroll"] {
+        return enrollment::claim(r, h).await;
+    }
     let admin = matches!(p, ["credentials", ..] | ["commands", _])
         || p == ["commands"] && r.method == Method::POST;
     if admin {
@@ -166,42 +204,11 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
     let now = Utc::now();
     let result = match p {
         ["credentials"] if r.method == Method::POST => {
-            let n: i64 = scalar(
-                "SELECT count(*) FROM machine_hub_credentials
-                 WHERE hub_id=$1 AND status= 'active' AND expires_at>now()",
-            )
-            .bind(h)
-            .fetch_one(&mut *c)
-            .await?;
-            check(n < 3, 409, "maximum three active credentials")?;
-            let cid = id();
-            let token = random(48);
-            let expires = now
-                + Duration::seconds(
-                    b["expires_in_seconds"]
-                        .as_i64()
-                        .unwrap_or(7776000)
-                        .clamp(300, 31536000),
-                );
-            q(
-                "INSERT INTO machine_hub_credentials(id, hub_id, token_digest, status,
-                 expires_at, created_at) VALUES($1, $2, $3, 'active', $4, now())",
-            )
-            .bind(&cid)
-            .bind(h)
-            .bind(digest(&token))
-            .bind(expires)
-            .execute(&mut *c)
-            .await?;
-            audit(
-                c,
-                "hub-admin-token",
-                "hub.credential.issue",
-                &format!("hub/{h}/credentials/{cid}"),
-                json!({"expires_at":expires}),
-            )
-            .await?;
-            json!({"hub_id":h,"credential_id":cid,"token":token,"expires_at":expires})
+            let seconds = b["expires_in_seconds"]
+                .as_i64()
+                .unwrap_or(7776000)
+                .clamp(300, 31536000);
+            issue_credential(c, h, "hub-admin-token", seconds).await?
         }
         ["credentials"] => {
             let items: Vec<V> = scalar(
@@ -950,7 +957,7 @@ async fn events(c: &mut PgConnection, h: &str, b: &V) -> Result<V> {
 pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Response> {
     let a = &r.app;
     let pg = a.pg()?;
-    let ids = a.operators(wallet);
+    let ids = managed(a, wallet).await?;
     if p.len() == 1 {
         let rows: Vec<V> =
             scalar("SELECT to_jsonb(h) FROM machine_hubs h WHERE id=ANY($1) ORDER BY id")

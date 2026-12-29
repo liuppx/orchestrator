@@ -108,3 +108,28 @@ export function useMachineOperations(wallet: string | null, id: string) {
 export function isActive(event: MachineEvent) {
   return ['queued', 'pending', 'running'].includes(event.status)
 }
+
+export type PendingEnrollment = { enrollment_id: string; hub_id: string; expires_at: string }
+export type Enrollment = PendingEnrollment & { code: string; backend_url: string }
+type Invitations = { allowed: boolean; backend_url: string | null; pending: PendingEnrollment[] }
+
+const enrollments = '/api/v1/public/machine-enrollments'
+
+export function useEnrollments(wallet: string | null) {
+  return useQuery({
+    queryKey: ['machine-enrollments', wallet],
+    queryFn: () => api<Invitations>(enrollments),
+    enabled: Boolean(wallet),
+    refetchInterval: (query) => query.state.data?.pending.length ? 5000 : false,
+    retry: false,
+  })
+}
+
+// Keep short-lived codes out of query/mutation caches and persistence.
+export function issueEnrollment(id: string) {
+  return api<Enrollment>(enrollments, { method: 'POST', body: JSON.stringify({ hub_id: id }) })
+}
+
+export function revokeEnrollment(id: string) {
+  return api<{ revoked: true }>(enrollments + '/' + encodeURIComponent(id) + '/revoke', { method: 'POST', body: '{}' })
+}

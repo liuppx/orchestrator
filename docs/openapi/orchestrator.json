@@ -4059,6 +4059,195 @@
           }
         }
       }
+    },
+    "/api/v1/public/machine-enrollments": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Enrollment access and pending codes for the signed-in wallet",
+        "operationId": "listMachineEnrollments",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineEnrollmentList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session or enrollment code"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "409": {
+            "description": "Machine or enrollment conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Issue a 10-minute code for a new Hub",
+        "operationId": "createMachineEnrollment",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineEnrollmentIssued"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session or enrollment code"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "409": {
+            "description": "Machine or enrollment conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineEnrollmentRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/machine-enrollments/{enrollment_id}/revoke": {
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Revoke an unused code",
+        "operationId": "revokeMachineEnrollment",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineEnrollmentRevoked"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session or enrollment code"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "409": {
+            "description": "Machine or enrollment conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyEnrollmentRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "enrollment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/internal/hubs/{hub_id}/enroll": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Exchange a code for a per-machine credential",
+        "operationId": "claimMachineEnrollment",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineEnrollmentClaimed"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session or enrollment code"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "409": {
+            "description": "Machine or enrollment conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyEnrollmentRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Bearer followed by the single-use enrollment code."
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -9193,6 +9382,150 @@
             ]
           }
         }
+      },
+      "MachineEnrollmentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hub_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"
+          }
+        },
+        "required": [
+          "hub_id"
+        ]
+      },
+      "PendingMachineEnrollment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hub_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"
+          },
+          "enrollment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "hub_id",
+          "enrollment_id",
+          "expires_at"
+        ]
+      },
+      "MachineEnrollmentIssued": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hub_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"
+          },
+          "enrollment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "backend_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "hub_id",
+          "enrollment_id",
+          "expires_at",
+          "code",
+          "backend_url"
+        ]
+      },
+      "MachineEnrollmentList": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "backend_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingMachineEnrollment"
+            }
+          }
+        },
+        "required": [
+          "allowed",
+          "backend_url",
+          "pending"
+        ]
+      },
+      "MachineEnrollmentRevoked": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ]
+      },
+      "MachineEnrollmentClaimed": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hub_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"
+          },
+          "credential_id": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "hub_id",
+          "credential_id",
+          "token",
+          "expires_at"
+        ]
+      },
+      "EmptyEnrollmentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
       }
     }
   }
