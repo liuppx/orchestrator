@@ -1,21 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-binary="$root_dir/backend/bin/orchestrator"
-[[ -x "$binary" ]] || binary="$root_dir/backend/target/release/orchestrator"
-if [[ -x "$binary" ]]; then
-  settings="$(cd "$root_dir/backend" && "$binary" service-paths)"
-  HUB_RUNTIME_DIR="$(printf '%s\n' "$settings" | sed -n '1p')"
-  HUB_BIND_ADDR="$(printf '%s\n' "$settings" | sed -n '2p')"
-fi
+source "$(dirname "${BASH_SOURCE[0]}")/service.sh"
 explicit_url="${HEALTH_BASE_URL:-}"
-
-bind_addr="${HUB_BIND_ADDR:-127.0.0.1:3900}"
-base_url="${HEALTH_BASE_URL:-http://${bind_addr}}"
+base_url="$explicit_url"
 timeout="${HEALTH_TIMEOUT:-5}"
-runtime_dir="${HUB_RUNTIME_DIR:-$root_dir/runtime/control-plane}"
-pid_file="${HUB_CONTROL_PLANE_PID_FILE:-$runtime_dir/control-plane.pid}"
 level="readiness"
 
 usage() {
@@ -34,20 +23,28 @@ done
 
 [[ "$level" =~ ^(liveness|readiness|all)$ ]] || { usage >&2; exit 2; }
 [[ "$timeout" =~ ^[0-9]+([.][0-9]+)?$ ]] || { printf 'Invalid timeout: %s\n' "$timeout" >&2; exit 2; }
-command -v curl >/dev/null 2>&1 || { printf 'curl is required\n' >&2; exit 3; }
-
-check_process() {
-  local pid
-  [[ -f "$pid_file" ]] || { printf 'Control plane pid file is missing: %s\n' "$pid_file" >&2; return 1; }
-  pid="$(tr -d '[:space:]' < "$pid_file")"
-  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || {
-    printf 'Control plane process is not running\n' >&2
-    return 1
-  }
-}
-
+if $hub; then
+  [[ -z "$explicit_url" ]] || { echo "Hub does not expose HTTP" >&2; exit 2; }
+  service_paths
+  for ((i=0; i<=${timeout%%.*}; i++)); do
+    service_status || { echo "Hub process is not running for this release" >&2; exit 1; }
+    if [[ "$level" == liveness ]]; then break; fi
+    if [[ -f "$runtime/ready" ]] && read -r owner sync_time < "$runtime/ready" &&
+       [[ "$owner" == "$pid" && "$sync_time" =~ ^[0-9]+$ ]]; then
+      age=$(( $(date +%s) - sync_time ))
+      if (( age >= 0 && age <= 90 )); then break; fi
+    fi
+    if (( i == ${timeout%%.*} )); then echo "No recent Hub synchronization for pid=$pid" >&2; exit 1; fi
+    sleep 1
+  done
+  echo "orchestrator-hub level=$level status=pass pid=$pid"
+  exit 0
+fi
 if [[ -z "$explicit_url" ]]; then
-  check_process
+  service_paths
+  pidfile="${HUB_CONTROL_PLANE_PID_FILE:-$pidfile}"
+  service_status || { echo "Backend process is not running for this release" >&2; exit 1; }
+  base_url="$(backend_url)"
 fi
 curl --silent --show-error --fail --max-time "$timeout" "${base_url%/}/api/v1/public/health" >/dev/null
 if [[ "$level" != liveness ]]; then

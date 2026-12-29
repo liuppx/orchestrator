@@ -1,26 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-cd "$(dirname "${BASH_SOURCE[0]}")/../backend"
-binary="$PWD/bin/orchestrator"
-[[ -x "$binary" ]] || binary="$PWD/target/release/orchestrator"
-[[ -x "$binary" ]] || { echo "Build backend with cargo build --release --locked --bins" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/service.sh"
+cd "$root/backend"
+service_paths
 
-# Resolve only non-secret paths with the same dotenv parser as the service.
-settings="$("$binary" service-paths)"
-runtime="$(printf '%s\n' "$settings" | sed -n '1p')"
-bind="$(printf '%s\n' "$settings" | sed -n '2p')"
-[[ -n "$runtime" && -n "$bind" ]] || exit 1
-mkdir -p "$runtime/logs"
-pidfile="$runtime/control-plane.pid"
-log="$runtime/logs/control-plane.out.log"
-
-running() {
-  [[ "$1" =~ ^[1-9][0-9]*$ ]] && kill -0 "$1" 2>/dev/null
-}
-owned() {
-  [[ "$(ps -p "$1" -o command= 2>/dev/null)" == "$binary serve" ]]
-}
 start_service() {
   local pid
   if [[ -f "$pidfile" ]] && running "$(cat "$pidfile")"; then
@@ -29,7 +13,14 @@ start_service() {
     echo "Already running pid=$pid"
     return 0
   fi
-  nohup "$binary" serve </dev/null >>"$log" 2>&1 &
+  if [[ "$binary" == "$root/backend/bin/"* ]]; then release_check; fi
+  mkdir -p "$runtime/logs"
+  if $hub; then
+    rm -f "$runtime/ready"
+    nohup "$binary" </dev/null >>"$log" 2>&1 &
+  else
+    nohup "$binary" serve </dev/null >>"$log" 2>&1 &
+  fi
   pid=$!
   sleep 1
   if ! running "$pid" || ! owned "$pid"; then
@@ -38,7 +29,7 @@ start_service() {
   fi
   printf '%s\n' "$pid" > "$pidfile.$$"
   mv "$pidfile.$$" "$pidfile"
-  echo "Started pid=$pid bind=$bind log=$log"
+  echo "Started pid=$pid log=$log"
 }
 stop_service() {
   local pid i
@@ -63,5 +54,7 @@ case "${1:-start}" in
   start) start_service ;;
   stop) stop_service ;;
   restart) stop_service; start_service ;;
-  *) echo "Usage: $0 [start|stop|restart]" >&2; exit 2 ;;
+  status) service_status || { echo "No running process for this release" >&2; exit 1; }
+    echo "Running pid=$pid" ;;
+  *) echo "Usage: $0 [start|stop|restart|status]" >&2; exit 2 ;;
 esac

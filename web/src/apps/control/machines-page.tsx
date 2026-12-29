@@ -103,7 +103,7 @@ function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
       </>}
       {operation === 'unmanage_service' && <p>将收回控制台的启停权限。服务继续运行，并回到待纳管列表。</p>}
       {item.runtime_version && <p>当前版本 {item.runtime_version}</p>}
-      {operation === 'deploy_instance' && <p>将部署到 <strong>{item.deploy_version}</strong> 并执行健康检查。发布可能中断服务，请先确认回退方案。</p>}
+      {operation === 'deploy_instance' && <p>将从 <strong>{item.runtime_version ?? '未安装'}</strong> 部署到 <strong>{item.deploy_version}</strong> 并执行健康检查。发布可能中断服务，请先确认回退方案。</p>}
       {operation === 'run_instance_once' && <p>将立即执行一次本机脚本，已有计划保持不变。</p>}
       {item.schedule && operation === 'start_instance' && <p>{scheduleLabel(item.schedule)}。请先停用原有的定时触发器，避免重复执行。</p>}
       {item.workload_type === 'service' && ['stop_instance', 'restart_instance'].includes(operation) && <p>此操作会中断服务，请确认当前处于维护窗口。</p>}
@@ -218,6 +218,8 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
               <p className="machine-command-id">{event.operation === 'schedule' ? '运行' : '命令'} ID　{event.id}</p>
               {event.status === 'unknown' && <p className="machine-failure">操作可能已生效，请核对机器状态，避免重复执行。</p>}
               {event.error_code === 'STALE_TARGET' && <p>目标已变化或观测过期，未执行。请刷新后重新确认。</p>}
+              {event.error_code === 'DEPLOY_ROLLED_BACK' && <p>发布失败，旧版本已恢复并通过健康检查。</p>}
+              {event.error_code === 'DEPLOY_RECOVERY_FAILED' && <p className="machine-failure">发布失败，旧版本未能确认恢复。请立即检查机器上的进程、版本和发布日志。</p>}
               {(event.error_code || event.exit_code != null) && <p>{[event.error_code, event.exit_code != null && '退出码 ' + event.exit_code].filter(Boolean).join(' · ')}</p>}
             </div>
             <ActivityResult event={event} />

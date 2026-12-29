@@ -22,6 +22,10 @@ mod singleton;
 use journal::{flush, meta, record, run_event, set};
 #[derive(Parser)]
 struct Args {
+    #[arg(long, exclusive = true)]
+    service_paths: bool,
+    #[arg(long, exclusive = true)]
+    check_release: bool,
     #[arg(long)]
     check: bool,
     #[arg(long)]
@@ -232,7 +236,8 @@ impl Client {
                 "operating_system": env::consts::OS,
                 "architecture": env::consts::ARCH,
                 "resources": resources,
-                "hub_version": self.a.get("HUB_CLIENT_VERSION",env!("CARGO_PKG_VERSION")),
+                "hub_version": option_env!("ORCHESTRATOR_HUB_VERSION")
+                    .unwrap_or_else(|| self.a.get("HUB_CLIENT_VERSION",env!("CARGO_PKG_VERSION"))),
                 "adapters": self.adapters
             }),
         )
@@ -348,7 +353,12 @@ impl Client {
                 if manual && self.renew(c).await.is_err() {
                     return;
                 }
-                let _ = timeout(Wait::from_secs(5), self.heartbeat()).await;
+                if matches!(
+                    timeout(Wait::from_secs(5), self.heartbeat()).await,
+                    Ok(Ok(()))
+                ) {
+                    self.mark_ready();
+                }
             }
         };
         tokio::select! {
@@ -487,6 +497,12 @@ impl Client {
         }
         Ok(())
     }
+    fn mark_ready(&self) {
+        let marker = format!("{} {}\n", std::process::id(), Utc::now().timestamp());
+        if let Err(e) = write_private(&self.dir.join("ready"), marker.as_bytes()) {
+            eprintln!("Failed to record Hub readiness: {e}");
+        }
+    }
     async fn cycle(&self, db: &mut Conn) -> A<()> {
         self.heartbeat().await?;
         flush(self, db).await?;
@@ -494,6 +510,7 @@ impl Client {
         let res = self
             .request(Method::GET, "commands?limit=1", V::Null)
             .await?;
+        self.mark_ready();
         for c in list(&res["commands"]) {
             self.command(db, c).await?;
             flush(self, db).await?;
@@ -510,20 +527,28 @@ impl Client {
         Ok(())
     }
 }
-pub async fn run(a: App) -> A<()> {
+pub async fn run(mut a: App) -> A<()> {
     let mut args = Args::parse();
-    args.configure(&a)?;
-    let _server_lock = if args.check {
-        None
-    } else {
-        Some(singleton::acquire()?)
-    };
+    if args.check_release {
+        a = App::check_release(true)?;
+        args.check = true;
+    }
     let hub = a.get("HUB_ID", "").to_owned();
     ensure!(valid_id(&hub), "HUB_ID is required");
     let dir = a
         .path("HUB_RUNTIME_DIR", "runtime")
         .join("hub-client")
         .join(&hub);
+    if args.service_paths {
+        println!("{}", dir.display());
+        return Ok(());
+    }
+    args.configure(&a)?;
+    let _server_lock = if args.check {
+        None
+    } else {
+        Some(singleton::acquire()?)
+    };
     let db = a.path(
         "HUB_CLIENT_STATE_DB",
         dir.join("state.sqlite3").to_str().unwrap(),

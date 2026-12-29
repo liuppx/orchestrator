@@ -32,6 +32,33 @@ struct Service {
     health_check: bool,
     deploy_script: Option<PathBuf>,
     deploy_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gateway_release: Option<GatewayRelease>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GatewayRelease {
+    manifest: PathBuf,
+    manifest_sha256: String,
+    gateway_env: PathBuf,
+}
+impl GatewayRelease {
+    async fn deploy(&self, service: &Service, from: &str) -> A<i32> {
+        let binary = env::current_exe()?.with_file_name("orchestrator-release");
+        ensure!(approved(&binary), "missing or writable release tool");
+        let mut cmd = clean(binary.to_str().unwrap());
+        cmd.args(["--module", "router", "--from", from, "--version"])
+            .arg(service.deploy_version.as_ref().unwrap())
+            .arg("--root")
+            .arg(service.directory.parent().unwrap())
+            .arg("--manifest")
+            .arg(&self.manifest)
+            .arg("--manifest-sha256")
+            .arg(&self.manifest_sha256)
+            .arg("--gateway-env")
+            .arg(&self.gateway_env);
+        process(cmd, service.timeout_seconds).await
+    }
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,6 +167,8 @@ impl Operations {
         );
         let mut items = BTreeMap::new();
         let mut names = std::collections::HashSet::new();
+        let digest_pattern = regex::Regex::new("^[a-f0-9]{64}$")?;
+        let version_pattern = regex::Regex::new(r"^v[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{7}$")?;
         for item in cfg
             .services
             .into_iter()
@@ -165,7 +194,24 @@ impl Operations {
                             "invalid action"
                         )
                     }
-                    if let Some(p) = &s.deploy_script {
+                    if let Some(g) = &s.gateway_release {
+                        ensure!(
+                            s.id == "router"
+                                && s.directory.file_name() == Some("router".as_ref())
+                                && s.directory.is_symlink()
+                                && s.directory.is_dir()
+                                && s.actions.is_empty()
+                                && s.health_check
+                                && s.deploy_script.is_none()
+                                && approved(&g.manifest)
+                                && g.gateway_env.is_absolute()
+                                && digest_pattern.is_match(&g.manifest_sha256)
+                                && version_pattern
+                                    .is_match(s.deploy_version.as_deref().unwrap_or("")),
+                            "invalid Router Gateway release policy"
+                        );
+                        private(&g.gateway_env)?;
+                    } else if let Some(p) = &s.deploy_script {
                         ensure!(
                             approved(p)
                                 && s.health_check
@@ -254,7 +300,10 @@ impl Operations {
                 }
                 if s.health_check && approved(&s.directory.join("scripts/health-check.sh")) {
                     caps.push("inspect_instance".into());
-                    if s.deploy_script.as_deref().is_some_and(approved) && ver != s.deploy_version {
+                    if (s.deploy_script.as_deref().is_some_and(approved)
+                        || (s.gateway_release.is_some() && ver.is_some()))
+                        && ver != s.deploy_version
+                    {
                         caps.push("deploy_instance".into())
                     }
                 }
@@ -374,17 +423,27 @@ impl Operations {
             Entry::Service(s) => {
                 let dir = &s.directory;
                 if op == "deploy_instance" {
-                    let file = s.deploy_script.as_ref().unwrap();
-                    if script(
-                        file,
-                        &[s.deploy_version.as_deref().unwrap()],
-                        file.parent().unwrap(),
-                        s.timeout_seconds,
-                    )
-                    .await?
-                        != 0
-                    {
-                        return Ok(failed("DEPLOY_FAILED"));
+                    if let Some(g) = &s.gateway_release {
+                        let from = text(&current["runtime_version"]);
+                        match g.deploy(s, from).await? {
+                            0 => (),
+                            20 => return Ok(failed("DEPLOY_ROLLED_BACK")),
+                            21 => return Ok(failed("DEPLOY_RECOVERY_FAILED")),
+                            _ => return Ok(failed("DEPLOY_FAILED")),
+                        }
+                    } else {
+                        let file = s.deploy_script.as_ref().unwrap();
+                        if script(
+                            file,
+                            &[s.deploy_version.as_deref().unwrap()],
+                            file.parent().unwrap(),
+                            s.timeout_seconds,
+                        )
+                        .await?
+                            != 0
+                        {
+                            return Ok(failed("DEPLOY_FAILED"));
+                        }
                     }
                     if !dir.is_dir() || dir.join(".first-install-pending").exists() {
                         return Ok(failed("INSTALL_INCOMPLETE"));
@@ -404,18 +463,17 @@ impl Operations {
                 {
                     return Ok(failed("STARTER_FAILED"));
                 }
-                if s.health_check
-                    && op != "stop_instance"
-                    && script(
-                        &dir.join("scripts/health-check.sh"),
-                        &["--level", "all"],
-                        dir,
-                        60,
-                    )
-                    .await?
-                        != 0
-                {
-                    return Ok(failed("HEALTH_CHECK_FAILED"));
+                if s.health_check && op != "stop_instance" {
+                    let file = dir.join("scripts/health-check.sh");
+                    ensure!(approved(&file), "unapproved health check");
+                    let mut cmd = clean("/bin/bash");
+                    cmd.arg(file).args(["--level", "all"]).current_dir(dir);
+                    if s.gateway_release.is_some() {
+                        cmd.env("ROUTER_MODE", "gateway");
+                    }
+                    if process(cmd, 60).await? != 0 {
+                        return Ok(failed("HEALTH_CHECK_FAILED"));
+                    }
                 }
                 if s.port.is_some()
                     && state(s)

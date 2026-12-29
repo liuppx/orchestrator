@@ -19,14 +19,11 @@ name="orchestrator-machine-hub-$target-${commit:0:12}"
 stage="$(mktemp -d "$output/.hub.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 root="$stage/$name"
-mkdir -p "$root/backend/bin"
+source scripts/package-service.sh
+export ORCHESTRATOR_HUB_VERSION="${commit:0:12}"
 cargo build --locked --release --manifest-path backend/Cargo.toml --target "$target" \
-  --target-dir backend/target --bin orchestrator-machine-hub
-git archive "$commit" backend/.env.template backend/operations.toml.template \
-  scripts/run_machine_hub.sh scripts/install_machine_hub.sh deploy/systemd/orchestrator-machine-hub.service \
-  deploy/systemd/system/orchestrator-machine-hub.service \
-  deploy/launchd/com.yeying.orchestrator.machine-hub.plist | tar -xf - -C "$root"
-install -m 0755 "backend/target/$target/release/orchestrator-machine-hub" "$root/backend/bin/"
+  --target-dir backend/target --bin orchestrator-machine-hub --bin orchestrator-release
+package_service hub "$root" "$commit" "backend/target/$target/release"
 COPYFILE_DISABLE=1 tar -czf "$stage/$name.tar.gz" -C "$stage" "$name"
 # Publish atomically without overwriting a previously distributed package.
 ln "$stage/$name.tar.gz" "$output/$name.tar.gz"
