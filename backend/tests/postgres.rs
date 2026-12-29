@@ -1096,3 +1096,133 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
     .await;
     lab.cleanup().await
 }
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn discovery_requires_consent_persists_and_rechecks_release() {
+    let lab = Lab::with_enrollment(true).await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let root = lab.root.path();
+    let deploy = root.join("deploy");
+    let release = deploy.join("router-service-v1.4");
+    fs::create_dir_all(release.join("scripts")).unwrap();
+    let script = release.join("scripts/starter.sh");
+    fs::write(&script, "echo $1 >> evidence").unwrap();
+    std::os::unix::fs::symlink("router-service-v1.4", deploy.join("router")).unwrap();
+    fs::write(root.join("backend/.env"),format!("HUB_DISCOVERY_ROOT={}\nHUB_DISCOVERY_RULES='[{{\"id\":\"router\",\"actions\":[\"restart\"]}}]'\n",deploy.display())).unwrap();
+    let cycle = || lab.cycle("ops", &[]);
+    let list = || lab.get("public/machines").header("cookie", &cookie);
+    let command = |item: &V, action: &str| {
+        lab.post(
+            "public/machines/ops/commands",
+            json!({"target_instance_id":item["instance_id"],"operation":action,
+        "request_id":Uuid::new_v4(),"target_revision":item["target_revision"]}),
+        )
+        .header("cookie", &cookie)
+    };
+    cycle().await;
+    let view = request(list(), 200).await;
+    let candidate = &view[0]["workloads"][0];
+    assert_eq!(candidate["management"], "candidate");
+    assert_eq!(candidate["runtime_version"], "v1.4");
+    assert_eq!(candidate["capabilities"], json!(["adopt_service"]));
+    assert_eq!(candidate["permitted_actions"], json!(["restart_instance"]));
+    assert!(!view.to_string().contains("starter.sh"));
+    assert!(!view.to_string().contains("fingerprint"));
+    request(command(candidate, "restart_instance"), 409).await;
+    request(command(candidate, "adopt_service"), 202).await;
+    cycle().await;
+    cycle().await;
+    let view = request(list(), 200).await;
+    let managed = &view[0]["workloads"][0];
+    assert_eq!(managed["management"], "managed");
+    assert_eq!(
+        managed["capabilities"],
+        json!(["restart_instance", "unmanage_service"])
+    );
+    request(command(candidate, "adopt_service"), 409).await;
+    request(command(managed, "stop_instance"), 409).await;
+    assert!(!release.join("evidence").exists());
+    request(command(managed, "restart_instance"), 202).await;
+    cycle().await;
+    assert_eq!(
+        fs::read_to_string(release.join("evidence")).unwrap(),
+        "restart\n"
+    );
+    request(command(managed, "unmanage_service"), 202).await;
+    cycle().await;
+    let view = request(list(), 200).await;
+    let pending = &view[0]["workloads"][0];
+    assert_eq!(pending["management"], "candidate");
+    request(command(pending, "adopt_service"), 202).await;
+    cycle().await;
+    request(command(managed, "restart_instance"), 202).await;
+    fs::write(&script, "echo changed >> evidence").unwrap();
+    cycle().await;
+    let view = request(list(), 200).await;
+    assert_eq!(view[0]["workloads"][0]["management"], "candidate");
+    assert_ne!(
+        view[0]["workloads"][0]["target_revision"],
+        candidate["target_revision"]
+    );
+    assert_eq!(
+        fs::read_to_string(release.join("evidence")).unwrap(),
+        "restart\n"
+    );
+    fs::write(&script, "echo $1 >> evidence").unwrap();
+    cycle().await;
+    assert_eq!(
+        request(list(), 200).await[0]["workloads"][0]["management"],
+        "candidate"
+    );
+    let events = request(
+        lab.get("public/machines/ops/activity")
+            .header("cookie", &cookie),
+        200,
+    )
+    .await;
+    assert_eq!(events[0]["error_code"], "STALE_TARGET");
+    assert!(
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["operation"] == "unmanage_service" && e["status"] == "succeeded")
+    );
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn machine_operator_cannot_adopt_without_admin_role() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let root = lab.root.path();
+    let dir = root.join("deploy");
+    fs::create_dir_all(dir.join("node-service-v1/scripts")).unwrap();
+    fs::write(dir.join("node-service-v1/scripts/starter.sh"), "exit 0").unwrap();
+    std::os::unix::fs::symlink("node-service-v1", dir.join("node")).unwrap();
+    fs::write(
+        root.join("backend/.env"),
+        format!("HUB_DISCOVERY_ROOT={}\n", dir.display()),
+    )
+    .unwrap();
+    lab.cycle("ops", &[]).await;
+    let view = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    let cand = &view[0]["workloads"][0];
+    assert_eq!(cand["management"], "candidate");
+    assert_eq!(cand["capabilities"], json!([]));
+    request(
+        lab.post(
+            "public/machines/ops/commands",
+            json!({"operation":"adopt_service","request_id":Uuid::new_v4(),
+        "target_instance_id":cand["instance_id"],"target_revision":cand["target_revision"]}),
+        )
+        .header("cookie", &cookie),
+        403,
+    )
+    .await;
+    lab.cleanup().await;
+}

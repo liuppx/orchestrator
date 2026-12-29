@@ -216,7 +216,7 @@ impl Client {
     pub(super) async fn configure(&mut self, args: &Args) -> A<()> {
         for (enabled, rt) in [
             (args.simulate, "simulated"),
-            (args.operations.is_some(), hubs::OPS),
+            (self.ops.is_some() || self.discovery.is_some(), hubs::OPS),
             (args.openclaw, "openclaw"),
             (args.codex, "codex"),
             (args.claude_code, "claude-code"),
@@ -232,9 +232,17 @@ impl Client {
                     ensure!(process(cmd, 15).await? == 0, "CLI version check failed")
                 }
             }
-            self.adapters.push(
-                json!({"runtime_type":rt,"adapter_version":if rt == hubs::OPS {"1.1"} else {"1.0"},"capabilities":capabilities(rt)}),
-            );
+            let mut caps = capabilities(rt);
+            let version = if rt == hubs::OPS && self.discovery.is_some() {
+                caps.extend(["adopt_service", "unmanage_service"]);
+                "1.2"
+            } else if rt == hubs::OPS {
+                "1.1"
+            } else {
+                "1.0"
+            };
+            self.adapters
+                .push(json!({"runtime_type":rt,"adapter_version":version,"capabilities":caps}));
         }
         Ok(())
     }

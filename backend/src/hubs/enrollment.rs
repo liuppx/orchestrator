@@ -1,7 +1,7 @@
 //! A console wallet may invite a new machine. Only the Hub receives a machine credential.
 use super::*;
 
-fn admin(a: &App, wallet: &str) -> bool {
+pub(super) fn admin(a: &App, wallet: &str) -> bool {
     list(&a.map("HUB_ENROLLMENT_ADMINS"))
         .iter()
         .any(|w| text(w).eq_ignore_ascii_case(wallet))

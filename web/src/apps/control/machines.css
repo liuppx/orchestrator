@@ -109,3 +109,10 @@
   .machines .page-heading { flex-wrap: wrap; }
   .enroll .enroll-row { flex-wrap: wrap; }
 }
+
+.machine-discovery-note { padding: 12px 20px; background: #f2f7f4; color: #365845; font-size: 13px; }
+.machine-workload .machine-permissions, .machine-list button .machine-permissions { color: var(--healthy); font-weight: 550; }
+.machine-workload .machine-actions { flex-shrink: 0; max-width: 55%; }
+@media (max-width: 1200px) {
+  .machine-workload .machine-actions { max-width: 100%; }
+}

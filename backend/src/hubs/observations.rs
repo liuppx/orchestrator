@@ -27,10 +27,26 @@ pub(crate) fn revision(item: &V) -> String {
         select(
             item,
             "instance_id runtime_type workload_type display_name runtime_version
-        deploy_version port observed_state probe capabilities schedule",
+            deploy_version port observed_state probe capabilities schedule service_source service_unit
+            management permitted_actions service_fingerprint service_generation",
         )
         .to_string(),
     )
+}
+
+pub(super) fn allowed(item: &V, op: &str) -> bool {
+    match text(&item["management"]) {
+        "candidate" => op == "adopt_service",
+        "managed" => {
+            op == "unmanage_service"
+                || (matches!(op, "start_instance" | "stop_instance" | "restart_instance")
+                    && list(&item["permitted_actions"]).iter().any(|v| v == op))
+        }
+        _ => {
+            !matches!(op, "adopt_service" | "unmanage_service")
+                && !text(&item["instance_id"]).starts_with("discovered.")
+        }
+    }
 }
 
 pub(super) fn matches_target(a: &App, hub: &V, command: &V) -> bool {
@@ -45,6 +61,7 @@ pub(super) fn matches_target(a: &App, hub: &V, command: &V) -> bool {
             .any(|item| {
                 item["instance_id"] == command["target_instance_id"]
                     && item["runtime_type"] == OPS
+                    && allowed(item, text(&command["operation"]))
                     && observed(a, item, now)
                     && command["target_revision"] == revision(item)
                     && list(&item["capabilities"]).contains(&command["operation"])
@@ -125,7 +142,7 @@ pub(super) async fn history(pg: &PgPool, h: &str) -> Result<Response> {
     Ok(response(json!(points)))
 }
 
-pub(super) fn machine(a: &App, row: &V) -> V {
+pub(super) fn machine(a: &App, row: &V, admin: bool) -> V {
     let meta = &row["metadata_json"];
     let adapter = list(&meta["adapters"])
         .iter()
@@ -149,7 +166,7 @@ pub(super) fn machine(a: &App, row: &V) -> V {
             let mut w = select(
                 i,
                 "instance_id workload_type display_name runtime_version deploy_version
-                port observed_state observed_at probe schedule",
+                port observed_state observed_at probe schedule service_source service_unit management permitted_actions uptime_seconds",
             );
             if w["display_name"].is_null() {
                 w["display_name"] = w["instance_id"].clone();
@@ -161,9 +178,13 @@ pub(super) fn machine(a: &App, row: &V) -> V {
                     .iter()
                     .filter(|op| {
                         adapter.is_some_and(|ad| list(&ad["capabilities"]).contains(op))
+                            && allowed(i, text(op))
+                            && (admin || !matches!(text(op), "adopt_service" | "unmanage_service"))
                             && matches!(
                                 text(op),
-                                "start_instance"
+                                "adopt_service"
+                                    | "unmanage_service"
+                                    | "start_instance"
                                     | "stop_instance"
                                     | "restart_instance"
                                     | "inspect_instance"
