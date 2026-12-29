@@ -46,6 +46,9 @@ struct Lab {
 }
 impl Lab {
     async fn setup() -> Self {
+        Self::with_enrollment(false).await
+    }
+    async fn with_enrollment(enabled: bool) -> Self {
         let mut dsn = reqwest::Url::parse(
             &env::var("ORCHESTRATOR_TEST_DATABASE_URL")
                 .expect("provide ORCHESTRATOR_TEST_DATABASE_URL"),
@@ -70,7 +73,7 @@ impl Lab {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir(root.path().join("backend")).unwrap();
         let node = identity_server(root.path()).await;
-        let vars = HashMap::from([
+        let mut vars = HashMap::from([
             ("HUB_SESSION_SECRET".into(), "test-session".into()),
             ("HUB_DATABASE_URL".into(), dsn.to_string()),
             ("HUB_ADMIN_TOKEN".into(), "test-admin".into()),
@@ -87,6 +90,17 @@ impl Lab {
                 root.path().display().to_string(),
             ),
         ]);
+        if enabled {
+            vars.insert("HUB_ENROLLMENT_ADMINS".into(), json!([WALLET]).to_string());
+            vars.insert(
+                "HUB_PUBLIC_BASE_URL".into(),
+                "https://control.example.org/".into(),
+            );
+            vars.insert(
+                "HUB_MACHINE_OPERATORS".into(),
+                json!({"ops":[WALLET],"reserved":[]}).to_string(),
+            );
+        }
         let app = App::new(vars, root.path().to_owned()).unwrap();
         db::migrate(&app).await.unwrap();
         db::migrate(&app).await.unwrap();
@@ -908,4 +922,177 @@ async fn machine_samples_health_freshness_and_command_fencing() {
     assert_eq!(request(claim(), 200).await["commands"], json!([]));
     assert_eq!(request(activity(), 200).await[0]["status"], "unknown");
     lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn enrollment_requires_separate_authority_and_protects_existing_hubs() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    let route = "public/machine-enrollments";
+    let status = request(lab.get(route).header("cookie", &cookie), 200).await;
+    assert_eq!(status["allowed"], false);
+    request(
+        lab.post(route, json!({"hub_id":"ops"}))
+            .header("cookie", &cookie),
+        403,
+    )
+    .await;
+    request(lab.post(route, json!({"hub_id":"ops"})), 401).await;
+    lab.cleanup().await;
+    let lab = Lab::with_enrollment(true).await;
+    let cookie = lab.login().await;
+    let issue = |h: &str| {
+        lab.post(route, json!({"hub_id":h}))
+            .header("cookie", &cookie)
+    };
+    let revoke = |invite: &V| {
+        lab.post(
+            &format!(
+                "{route}/{}/revoke",
+                invite["enrollment_id"].as_str().unwrap()
+            ),
+            json!({}),
+        )
+        .header("cookie", &cookie)
+    };
+    let claim = |h: &str, i: &V| {
+        lab.post(&format!("internal/hubs/{h}/enroll"), json!({}))
+            .bearer_auth(i["code"].as_str().unwrap())
+    };
+    lab.enroll("ops").await;
+    request(issue("ops"), 409).await;
+    request(issue("reserved"), 403).await;
+    request(issue("bad/id"), 422).await;
+    request(issue("new-01").header("sec-fetch-site", "cross-site"), 403).await;
+    let invite = request(issue("new-01"), 200).await;
+    assert_eq!(invite["backend_url"], "https://control.example.org");
+    let code = invite["code"].as_str().unwrap();
+    request(issue("new-01"), 409).await;
+    let status = request(lab.get(route).header("cookie", &cookie), 200).await;
+    assert_eq!(status["pending"][0]["hub_id"], "new-01");
+    assert!(!status.to_string().contains(code));
+    let data: String = scalar("SELECT to_jsonb(e)::text FROM machine_hub_enrollments e")
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    assert!(!data.contains(code));
+    request(claim("other", &invite), 401).await;
+    request(revoke(&invite), 200).await;
+    request(claim("new-01", &invite), 401).await;
+    let next = request(issue("new-01"), 200).await;
+    request(revoke(&invite), 409).await;
+    q("UPDATE machine_hub_enrollments SET expires_at=now()-interval '1 minute'")
+        .execute(&lab.pg)
+        .await
+        .unwrap();
+    request(claim("new-01", &next), 401).await;
+    let last = request(issue("new-01"), 200).await;
+    let (left, right) = tokio::join!(claim("new-01", &last).send(), claim("new-01", &last).send());
+    let mut statuses = [
+        left.unwrap().status().as_u16(),
+        right.unwrap().status().as_u16(),
+    ];
+    statuses.sort();
+    assert_eq!(statuses, [200, 401]);
+    request(claim("new-01", &last), 401).await;
+    request(revoke(&last), 409).await;
+    request(issue("new-01"), 409).await;
+    let n: i64 = scalar("SELECT count(*) FROM machine_hub_credentials WHERE hub_id='new-01'")
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    let logs: Vec<String> = scalar("SELECT to_jsonb(a)::text FROM audit_events a")
+        .fetch_all(&lab.pg)
+        .await
+        .unwrap();
+    assert!(logs.iter().any(|s| s.contains("hub.enrollment.claim")));
+    assert!(logs.iter().any(|s| s.contains("hub.enrollment.revoke")));
+    for i in [&invite, &next, &last] {
+        assert!(!logs.iter().any(|s| s.contains(i["code"].as_str().unwrap())));
+    }
+    lab.cleanup().await
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
+    use tokio::io::AsyncWriteExt;
+    let lab = Lab::with_enrollment(true).await;
+    let cookie = lab.login().await;
+    let _guard = HUB_PROCESS.lock().await;
+    let invite = request(
+        lab.post("public/machine-enrollments", json!({"hub_id":"node-02"}))
+            .header("cookie", &cookie),
+        200,
+    )
+    .await;
+    let code = invite["code"].as_str().unwrap();
+    let hub = || {
+        let mut cmd = lab.command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"));
+        cmd.env("HUB_ID", "node-02")
+            .env("HUB_BACKEND_URL", &lab.base);
+        cmd
+    };
+    let mut child = hub()
+        .arg("--enroll")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(code.as_bytes()).await.unwrap();
+    drop(input);
+    let result = child.wait_with_output().await.unwrap();
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(result.status.success(), "{output}");
+    let path = lab
+        .root
+        .path()
+        .join("runtime/hub-client/node-02/credential");
+    let credential = fs::read_to_string(&path).unwrap();
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(!output.contains(&credential) && !output.contains(code));
+    assert!(
+        !hub()
+            .arg("--enroll")
+            .output()
+            .await
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), credential);
+    let machines = || lab.get("public/machines").header("cookie", &cookie);
+    assert_eq!(request(machines(), 200).await[0]["status"], "pending");
+    let run = hub().arg("--once").output().await.unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let data = request(machines(), 200).await;
+    assert_eq!(data[0]["id"], "node-02");
+    assert_eq!(data[0]["status"], "online");
+    assert_eq!(data[0]["inventory_revision"], 1);
+    let status = request(
+        lab.get("public/machine-enrollments")
+            .header("cookie", &cookie),
+        200,
+    )
+    .await;
+    assert_eq!(status["pending"], json!([]));
+    request(
+        lab.get("public/machines/node-02/resources")
+            .header("cookie", &cookie),
+        200,
+    )
+    .await;
+    lab.cleanup().await
 }

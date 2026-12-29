@@ -40,6 +40,8 @@ OpenClaw profile 位于 `$HOME/.openclaw-hub-<instance-id>/`。删除实例时�
 (cd backend && cargo run --locked -- migrate)
 ```
 
+[迁移 0012](../../backend/sql/0012_machine_enrollment.sql) 增加 `machine_hub_enrollments`。每个 Hub ID 有一条当前接入记录，保存签发钱包、接入请求 ID、接入码摘要、过期时间和撤销或兑换时间。兑换或撤销后清空摘要。过期或撤销后再次签发会替换当前记录，历史操作留在 `audit_events`。兑换成功时关联新建的机器，授权查询使用该关联和签发钱包。删除机器时级联删除已绑定记录。
+
 [迁移 0011](../../backend/sql/0011_machine_observations.sql) 增加独立的清单接收时间 `machine_hubs.inventory_received_at` 和运维命令确认版本 `machine_hub_commands.target_revision`。旧机器等待新清单后恢复写操作。心跳的资源快照位于 `metadata_json.resources`，`machine_resource_samples` 只保留时间、机器关联和三种使用率。每台机器同一分钟只保留最新采样。查询返回当前分钟及之前 59 分钟，新采样写入时清理本机窗口外数据。机器长期离线时，旧点保留到下次采样或删除机器，查询仍隐藏过期点。
 
 导入旧 JSON 时先停写并备份。将路径换成旧控制面目录的绝对路径，确保目标库为空。导入命令会一并检查同目录的 `project-agents/state.json` 和 `auth/consumed_challenges.json`，并将有效记录放在同一数据库事务中。文件密钥独立保存，数据库事务回滚后仍需核对密钥目录。

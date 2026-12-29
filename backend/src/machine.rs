@@ -12,6 +12,7 @@ use tokio::{
     process::Command,
     time::{sleep, timeout},
 };
+mod enrollment;
 mod journal;
 mod operations;
 mod resources;
@@ -36,10 +37,13 @@ struct Args {
     claude_code: bool,
     #[arg(long, exclusive = true)]
     migrate_openclaw_state: bool,
+    /// Exchange a one-time code from stdin. Never supply the code as a CLI argument.
+    #[arg(long, exclusive = true)]
+    enroll: bool,
 }
 impl Args {
     fn configure(&mut self, app: &App) -> A<()> {
-        if self.migrate_openclaw_state || self.simulate {
+        if self.enroll || self.migrate_openclaw_state || self.simulate {
             ensure!(
                 !self.simulate
                     || !(self.openclaw
@@ -542,6 +546,9 @@ pub async fn run(a: App) -> A<()> {
         client.db.file_name() != Some(":memory:".as_ref()),
         "persistent database required"
     );
+    if args.enroll {
+        return client.enroll(&hub).await;
+    }
     client.token()?;
     if client.db.exists() {
         private(&client.db)?
