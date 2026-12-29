@@ -66,7 +66,7 @@ fn approved(p: &Path) -> bool {
         && p.metadata()
             .is_ok_and(|m| m.is_file() && m.mode() & 0o022 == 0)
 }
-fn version(path: &Path) -> Option<String> {
+pub(super) fn version(path: &Path) -> Option<String> {
     let name = path.canonicalize().ok()?;
     let ver = name.file_name()?.to_str()?.rsplit_once("-service-")?.1;
     valid_version(ver).then(|| ver.to_owned())
@@ -78,7 +78,7 @@ fn valid_version(s: &str) -> bool {
         && s.bytes()
             .all(|x| x.is_ascii_alphanumeric() || b".+_-".contains(&x))
 }
-fn valid_health_path(path: &str) -> bool {
+pub(super) fn valid_health_path(path: &str) -> bool {
     path.len() <= 128
         && path.starts_with('/')
         && !path.contains("//")
@@ -87,7 +87,7 @@ fn valid_health_path(path: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
 }
-async fn http_ready(local: &reqwest::Client, port: u16, path: &str) -> bool {
+pub(super) async fn http_ready(local: &reqwest::Client, port: u16, path: &str) -> bool {
     local
         .get(format!("http://127.0.0.1:{port}{path}"))
         .send()
@@ -105,7 +105,29 @@ fn state(s: &Service) -> &'static str {
         "unknown"
     }
 }
+pub(super) fn probe_client() -> A<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Wait::from_secs(1))
+        .build()?)
+}
 impl Operations {
+    pub fn contains(&self, id: &str, root: Option<&Path>) -> bool {
+        self.items.values().any(|entry| match entry {
+            Entry::Service(s) => {
+                s.id == id
+                    || root.is_some_and(|r| {
+                        let link = r.join(id);
+                        s.directory == link
+                            || link
+                                .canonicalize()
+                                .is_ok_and(|dir| s.directory.canonicalize().is_ok_and(|p| p == dir))
+                    })
+            }
+            Entry::Task(t) => t.id == id,
+        })
+    }
     pub fn load(path: &Path, db: &Path) -> A<Self> {
         ensure!(
             approved(path) && path.parent().unwrap().metadata()?.mode() & 0o022 == 0,
@@ -192,11 +214,7 @@ impl Operations {
             items.insert(format!("ops.{key}.{}", &digest(body)[..16]), item);
         }
         Ok(Self {
-            local: reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(Wait::from_secs(1))
-                .build()?,
+            local: probe_client()?,
             items,
             markers: db.with_file_name(format!(
                 "{}.schedules",
@@ -420,7 +438,7 @@ impl Operations {
         Ok(success(text(&self.describe(key, item)["observed_state"])))
     }
 }
-async fn script(path: &Path, args: &[&str], cwd: &Path, secs: u64) -> A<i32> {
+pub(super) async fn script(path: &Path, args: &[&str], cwd: &Path, secs: u64) -> A<i32> {
     ensure!(approved(path), "unapproved script");
     let mut cmd = clean("/bin/bash");
     cmd.arg(path).args(args).current_dir(cwd);

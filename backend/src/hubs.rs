@@ -378,9 +378,9 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             .fetch_all(&mut *c)
             .await?;
             let mut commands = Vec::new();
-            let supports_revision = list(&hub["metadata_json"]["adapters"])
-                .iter()
-                .any(|ad| ad["runtime_type"] == OPS && ad["adapter_version"] == "1.1");
+            let supports_revision = list(&hub["metadata_json"]["adapters"]).iter().any(|ad| {
+                ad["runtime_type"] == OPS && matches!(text(&ad["adapter_version"]), "1.1" | "1.2")
+            });
             for mut command in claimed {
                 if command["runtime_type"] == OPS
                     && !observations::matches_target(a, &hub, &command)
@@ -473,7 +473,7 @@ pub(super) fn validate_command(b: &V) -> Result<()> {
         "invalid command payload",
     )?;
     check(
-        (op != "deploy_instance" || rt == OPS)
+        (!matches!(op, "deploy_instance" | "adopt_service" | "unmanage_service") || rt == OPS)
             && (!matches!(expected, "get_logs" | "update_model" | "diagnose") || rt == "openclaw"),
         422,
         "incompatible operation",
@@ -503,6 +503,13 @@ pub(super) async fn issue(
     let key = text(&b["idempotency_key"]);
     let trace = text(&b["trace_id"]);
     validate_command(b)?;
+    if matches!(op, "adopt_service" | "unmanage_service") {
+        check(
+            confirmation.is_some() && enrollment::admin(a, actor),
+            403,
+            "需要机器接入管理员确认纳管变更",
+        )?;
+    }
     let payload = if op == "create_instance" {
         &b["create_payload"]
     } else {
@@ -570,6 +577,11 @@ pub(super) async fn issue(
             observations::inventory_fresh(a, &hub, now) && observations::observed(a, item, now),
             409,
             "清单或观测已过期，请等待 Hub 重新上报",
+        )?;
+        check(
+            observations::allowed(item, op),
+            409,
+            "当前服务尚未纳管或未开放此操作",
         )?;
         let revision = target_revision(item);
         check(
@@ -966,7 +978,7 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                 .await?;
         let items = rows
             .iter()
-            .map(|row| observations::machine(a, row))
+            .map(|row| observations::machine(a, row, enrollment::admin(a, wallet)))
             .collect();
         return Ok(response(V::Array(items)));
     }

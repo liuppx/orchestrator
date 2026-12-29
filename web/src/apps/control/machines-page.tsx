@@ -13,6 +13,7 @@ import { ResourceStrip } from './machine-resources'
 import './machines.css'
 
 const operationNames = {
+  adopt_service: '纳管', unmanage_service: '解除纳管',
   inspect_instance: '健康检查', start_instance: '启动', stop_instance: '停止', restart_instance: '重启',
   deploy_instance: '部署', run_instance_once: '立即运行', schedule: '定时执行',
 }
@@ -31,7 +32,35 @@ function actionName(action: MachineEvent['operation'], item?: Workload) {
   return operationNames[action] ?? action
 }
 
+function sourceLabel(item: Workload) {
+  if (item.service_source === 'release') return '活动版本目录'
+  if (item.service_unit) return (item.service_source === 'systemd-user' ? '用户级' : '系统级') + ' systemd · ' + item.service_unit
+  return '本机清单'
+}
+
+function permissions(item: Workload) {
+  return item.permitted_actions?.map((action) => operationNames[action]).join('、') || '只读监控'
+}
+
+function elapsed(seconds?: number) {
+  if (seconds == null) return null
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 1) return '已运行不足 1 分钟'
+  const hours = Math.floor(minutes / 60)
+  return '已运行 ' + (hours ? hours + ' 小时 ' : '') + minutes % 60 + ' 分钟'
+}
+
 function observed(item: Workload) {
+  if (item.service_unit) {
+    switch (item.observed_state) {
+      case 'running': return item.probe === 'http' ? 'HTTP 就绪' : '运行中'
+      case 'stopped': return '已停止'
+      case 'error': return '启动或运行失败'
+      case 'starting': return '启动中'
+      case 'busy': return '状态切换中'
+      case 'degraded': return '运行中 · 未就绪'
+    }
+  }
   if (item.observed_state === 'not_installed') return '未安装'
   if (item.observed_state === 'degraded') return item.probe === 'http' ? '未就绪' : '待检查'
   if (item.workload_type === 'task') {
@@ -67,6 +96,12 @@ function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
     <dialog className="machine-confirm" ref={dialog} onCancel={cancel} aria-labelledby="confirm-operation">
       <h2 id="confirm-operation">确认{label}「{item.display_name}」？</h2>
       <p>目标机器 <strong>{machine.id}</strong>　{machine.hostname}</p>
+      {item.service_source && <p>服务来源　{sourceLabel(item)}</p>}
+      {operation === 'adopt_service' && <>
+        <p>纳管后允许 <strong>{permissions(item)}</strong></p>
+        <p>本次只登记管理权限，不改变服务的运行状态。</p>
+      </>}
+      {operation === 'unmanage_service' && <p>将收回控制台的启停权限。服务继续运行，并回到待纳管列表。</p>}
       {item.runtime_version && <p>当前版本 {item.runtime_version}</p>}
       {operation === 'deploy_instance' && <p>将部署到 <strong>{item.deploy_version}</strong> 并执行健康检查。发布可能中断服务，请先确认回退方案。</p>}
       {operation === 'run_instance_once' && <p>将立即执行一次本机脚本，已有计划保持不变。</p>}
@@ -124,18 +159,23 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
             if (!result.isError) dispatch.reset()
           }}>核对执行记录</Button>
         </div>}
-        {machine.status === 'online' && !machine.operations_enabled && <div className="empty-state">当前 Hub 仅上报主机或运行时信息。要管理服务和任务，请为该 Hub 配置 HUB_OPERATIONS_FILE 并重启。</div>}
-        {!outdated && machine.operations_enabled && !machine.workloads.length && <div className="empty-state">已连接。请在本机清单中登记服务或任务，重启 Machine Hub 后刷新。</div>}
-        {(['service', 'task'] as const).map((kind) => {
-          const rows = machine.workloads.filter((item) => item.workload_type === kind)
+        {machine.status === 'online' && !machine.operations_enabled && <div className="empty-state">当前 Hub 仅上报主机或运行时信息。要管理服务和任务，可在本机启用服务发现或配置 HUB_OPERATIONS_FILE。</div>}
+        {!outdated && machine.operations_enabled && !machine.workloads.length && <div className="empty-state">已连接。未发现符合条件的服务或任务，请检查本机发现规则和运维清单。</div>}
+        {(['service', 'candidate', 'task'] as const).map((kind) => {
+          const rows = machine.workloads.filter((item) => (item.management === 'candidate' ? 'candidate' : item.workload_type) === kind)
           if (!rows.length) return null
           return <div key={kind}>
-            <h3 className="machine-group">{kind === 'service' ? '服务' : '任务'} <span>{rows.length}</span></h3>
+            <h3 className="machine-group">{{ service: '已纳管服务', candidate: '待纳管服务', task: '任务' }[kind]} <span>{rows.length}</span></h3>
+            {kind === 'candidate' && <p className="machine-discovery-note">
+              {rows.some((item) => item.capabilities.includes('adopt_service'))
+                ? '请核对来源和允许的操作。确认纳管不会启动或重启服务。'
+                : '仅有该机器权限的接入管理员可以确认纳管。'}
+            </p>}
             {rows.map((item) => {
               const expired = outdated || item.stale !== false || !item.target_revision
               const last = events.find((event) => event.instance_id === item.instance_id)
               const detail = kind === 'task' ? item.schedule ? scheduleLabel(item.schedule) : '仅手动触发'
-                : [item.runtime_version ?? '版本未上报', item.port && '端口 ' + item.port].filter(Boolean).join(' · ')
+                : [sourceLabel(item), item.runtime_version, item.port && '端口 ' + item.port, elapsed(item.uptime_seconds)].filter(Boolean).join(' · ')
               return <div className="machine-workload" key={item.instance_id}>
                 <div>
                   <div className="machine-name">
@@ -144,7 +184,8 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
                       {expired ? '历史状态 · ' : ''}{observed(item)}
                     </Badge>
                   </div>
-                  <p>{detail} · {kind === 'service' && item.probe && item.probe !== 'none' ? '探测于 ' : '观测于 '}{time.format(new Date(item.observed_at))}</p>
+                  <p>{detail} · {kind !== 'task' && item.probe && item.probe !== 'none' ? '探测于 ' : '观测于 '}{time.format(new Date(item.observed_at))}</p>
+                  {kind === 'candidate' && <p className="machine-permissions">纳管后允许　{permissions(item)}</p>}
                   {!outdated && expired && <p className="machine-failure">观测已过期，等待 Hub 更新后再操作。</p>}
                   {item.deploy_version && item.deploy_version !== item.runtime_version && <p>待部署 {item.deploy_version}</p>}
                   {last && <p className={!isActive(last) && last.status !== 'succeeded' ? 'machine-failure' : ''}>{actionName(last.operation, item)} · {resultNames[last.status]}　{time.format(new Date(last.at))}</p>}
@@ -153,7 +194,7 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
                   {!item.capabilities.length && <span>只读</span>}
                   {item.capabilities.map((action) =>
                     <Button key={action} size="sm" disabled={disabled || expired}
-                      variant={action === 'deploy_instance' ? 'default' : 'outline'}
+                      variant={action === 'adopt_service' || action === 'deploy_instance' ? 'default' : action === 'unmanage_service' ? 'ghost' : 'outline'}
                       onClick={() => setIntent({ item, operation: action, requestId: crypto.randomUUID() })}>
                       {actionName(action, item)}
                     </Button>)}
@@ -222,7 +263,10 @@ export function MachinesPage() {
           <div className="machine-search"><Input aria-label="查找机器、服务或任务" placeholder="查找机器、服务或任务" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
           {filtered.map((m) => <button key={m.id} aria-pressed={current?.id === m.id} onClick={() => setSelectedId(m.id)}>
             <Server className="h-4 w-4" />
-            <div><strong>{m.id}</strong><p>{query.isError ? '连接未知' : connection[m.status]} · {m.workloads.filter((item) => item.workload_type === 'service').length} 个服务 · {m.workloads.filter((item) => item.workload_type === 'task').length} 个任务</p></div>
+            <div><strong>{m.id}</strong><p>{query.isError ? '连接未知' : connection[m.status]} · {m.workloads.filter((item) => item.workload_type === 'service' && item.management !== 'candidate').length} 个服务 · {m.workloads.filter((item) => item.workload_type === 'task').length} 个任务</p>
+              {m.workloads.some((item) => item.management === 'candidate') && <p className="machine-permissions">
+                {m.workloads.filter((item) => item.management === 'candidate').length} 个待纳管
+              </p>}</div>
             <ChevronRight className="h-4 w-4" />
           </button>)}
           {!current && <div className="empty-state">没有匹配的机器</div>}

@@ -6208,7 +6208,9 @@
           "diagnose_instance",
           "pair_whatsapp",
           "run_instance_once",
-          "cancel_run"
+          "cancel_run",
+          "adopt_service",
+          "unmanage_service"
         ],
         "title": "HubCommandOperation"
       },
@@ -7568,6 +7570,51 @@
               "tcp",
               "none"
             ]
+          },
+          "service_source": {
+            "type": "string",
+            "enum": [
+              "release",
+              "systemd-user",
+              "systemd-system"
+            ]
+          },
+          "service_unit": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.service$",
+            "maxLength": 128
+          },
+          "management": {
+            "type": "string",
+            "enum": [
+              "managed",
+              "candidate"
+            ]
+          },
+          "permitted_actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "start_instance",
+                "stop_instance",
+                "restart_instance"
+              ]
+            },
+            "uniqueItems": true,
+            "maxItems": 3
+          },
+          "uptime_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "service_fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "service_generation": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "additionalProperties": false,
@@ -8081,7 +8128,9 @@
               "start_instance",
               "stop_instance",
               "restart_instance",
-              "run_instance_once"
+              "run_instance_once",
+              "adopt_service",
+              "unmanage_service"
             ],
             "title": "Operation"
           },
@@ -8342,6 +8391,43 @@
               "tcp",
               "none"
             ]
+          },
+          "service_source": {
+            "type": "string",
+            "enum": [
+              "release",
+              "systemd-user",
+              "systemd-system"
+            ]
+          },
+          "service_unit": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.service$",
+            "maxLength": 128
+          },
+          "management": {
+            "type": "string",
+            "enum": [
+              "managed",
+              "candidate"
+            ]
+          },
+          "permitted_actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "start_instance",
+                "stop_instance",
+                "restart_instance"
+              ]
+            },
+            "uniqueItems": true,
+            "maxItems": 3
+          },
+          "uptime_seconds": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "type": "object",

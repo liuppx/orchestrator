@@ -12,6 +12,7 @@ use tokio::{
     process::Command,
     time::{sleep, timeout},
 };
+mod discovery;
 mod enrollment;
 mod journal;
 mod operations;
@@ -82,6 +83,7 @@ struct Client {
     db: PathBuf,
     credential: PathBuf,
     ops: Option<operations::Operations>,
+    discovery: Option<Arc<discovery::Discovery>>,
     adapters: Vec<V>,
     sampler: std::sync::Mutex<resources::Sampler>,
 }
@@ -247,7 +249,9 @@ impl Client {
         for ad in &self.adapters {
             let rt = text(&ad["runtime_type"]);
             if rt == hubs::OPS {
-                items.extend(self.operations()?.items());
+                if let Some(ops) = &self.ops {
+                    items.extend(ops.items());
+                }
             } else if rt == "simulated" {
                 items.push(json!({
                     "runtime_type": rt,
@@ -269,6 +273,9 @@ impl Client {
         if let Some(ops) = &self.ops {
             ops.probe(&mut items).await?;
         }
+        if let Some(source) = &self.discovery {
+            source.inventory(db, &mut items).await?;
+        }
         let body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":items});
         set(db, "inventory_revision", &rev.to_string()).await?;
         let ack = self.request(Method::PUT, "inventory", body).await?;
@@ -288,7 +295,7 @@ impl Client {
         );
         Ok(())
     }
-    async fn execute(&self, c: &V) -> A<V> {
+    async fn execute(&self, db: &mut Conn, c: &V) -> A<V> {
         let rt = text(&c["runtime_type"]);
         let op = text(&c["operation"]);
         if !self
@@ -299,6 +306,12 @@ impl Client {
             return Ok(failed("NOT_ALLOWED"));
         }
         if rt == hubs::OPS {
+            if discovery::is_target(c) {
+                return match &self.discovery {
+                    Some(source) => source.execute(db, c).await,
+                    None => Ok(failed("NOT_ALLOWED")),
+                };
+            }
             return self.operations()?.execute(c).await;
         }
         if rt == "simulated" {
@@ -316,8 +329,8 @@ impl Client {
         }
         self.runtime_command(c).await
     }
-    async fn guarded(&self, c: &V) -> V {
-        let future = self.execute(c);
+    async fn guarded(&self, db: &mut Conn, c: &V) -> V {
+        let future = self.execute(db, c);
         tokio::pin!(future);
         let manual = c["command_id"].is_string();
         let end = if manual {
@@ -378,6 +391,7 @@ impl Client {
             }
         }
         if c["operation"] != "create_instance"
+            && !discovery::is_target(c)
             && !self.items()?.iter().any(|item| {
                 item["instance_id"] == c["target_instance_id"]
                     && item["runtime_type"] == c["runtime_type"]
@@ -398,7 +412,7 @@ impl Client {
         let outcome = if c["operation"] == "run_instance_once" {
             self.run_task(db, c).await?
         } else {
-            self.guarded(c).await
+            self.guarded(db, c).await
         };
         record(db, c, outcome).await
     }
@@ -427,7 +441,7 @@ impl Client {
             return Ok(uncertain());
         }
         run_event(db, rid, "running", &V::Null).await?;
-        let result = self.guarded(c).await;
+        let result = self.guarded(db, c).await;
         let state = match text(&result["phase"]) {
             "rejected" => "failed",
             phase => phase,
@@ -525,7 +539,19 @@ pub async fn run(a: App) -> A<()> {
         .as_deref()
         .map(|p| operations::Operations::load(p, &db))
         .transpose()?;
+    let discovery = if args.simulate
+        || args.enroll
+        || args.migrate_openclaw_state
+        || (a.get("HUB_DISCOVERY_ROOT", "").is_empty()
+            && a.get("HUB_DISCOVERY_RULES", "").is_empty())
+    {
+        None
+    } else {
+        let source = discovery::Discovery::load(&a, ops.as_ref())?;
+        source.enabled().then(|| Arc::new(source))
+    };
     let mut client = Client {
+        discovery,
         a,
         base,
         dir,

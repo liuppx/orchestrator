@@ -7,9 +7,9 @@
 ## 当前能力边界
 
 - 中心通过完整钱包地址控制接入和运维权限。`HUB_ENROLLMENT_ADMINS` 控制新增机器，`HUB_MACHINE_OPERATORS` 按机器指定操作人员。
-- 服务与任务只来自本机 `HUB_OPERATIONS_FILE` 指向的清单。未配置任何适配器时，Hub 只上报机器信息和空清单。
+- 服务来自本机清单和已启用的发现规则。任务仍由 `HUB_OPERATIONS_FILE` 指向的清单登记。未配置任何适配器时，Hub 只上报机器信息和空清单。
 - 每台机器的 Machine Hub 必须使用自己的 HUB_ID、短期凭证、SQLite 状态库和配置文件。不要复制其他机器的凭证或本地状态。
-- 服务操作只调用本地模块的 scripts/starter.sh start|stop|restart。若配置了健康检查，再调用 scripts/health-check.sh --level all。控制台显示检查结果、退出码和安全错误码，不显示脚本 stdout、stderr 或日志文件内容。
+- 服务启停通过本机模块的 `scripts/starter.sh` 或精确指定的 systemd 单元完成。显式清单还可配置 `scripts/health-check.sh --level all`。控制台显示检查结果、退出码和安全错误码，不显示脚本 stdout、stderr 或日志文件内容。
 - 定时任务由本机执行。计划初始暂停。每次执行最多等待配置的 1 至 900 秒，超时会终止子进程组。控制面不可达时，Hub 不能收取新命令，也不能回传结果。恢复后最多执行一个最近错过的计划时隙。
 - Hub 重启会立即重新上报新清单。清单变更会改变 Runtime Instance ID。计划暂停状态和 Hub 的 SQLite、<state.sqlite3>.schedules/ 目录一起持久化。
 - 操作审计和结果会保存到 Backend PostgreSQL。任务只回传状态和退出码，不上传日志。
@@ -124,7 +124,51 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 凭证会过期。轮换时先签发新凭证，再以同目录临时文件写入并原子替换 credential。Hub 每次发请求都会重新读取文件，因此保留旧凭证有效一段重叠时间即可，无须停止机器或把 token 复制到运行参数。
 
-## 3. 先以只读清单接入现有服务
+## 3. 发现与纳管现有服务
+
+### 3.1 发现活动版本目录
+
+本阶段沿用中心迁移 `0012_machine_enrollment` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
+
+在受管机器的 `backend/.env` 中增加一行并重启该机器上已有的 Hub。
+
+```dotenv
+HUB_DISCOVERY_ROOT=/opt/deploy
+```
+
+Hub 仅检查该目录的 `router`、`node`、`knowledge`、`warehouse` 四个活动软链接及本机规则里指定的其他 ID。例如 `router` 应指向同目录的 `router-service-v1.2.3-abcdef0`。目标必须包含普通文件 `scripts/starter.sh` 且没有 `.first-install-pending` 标记。部署根目录、版本目录、scripts 目录和启动脚本应由 root 或 Hub 账号拥有，组和其他用户不能有写权限。脚本最大 1 MiB。请仅使用受控发布目录。
+
+只配置根目录时，符合条件的服务以只读候选出现，不执行任何脚本。可以在同一份 `backend/.env` 增加本机规则。下面的示例允许在人工确认后重启 Router，同时为 Warehouse 增加端口观测。
+
+```dotenv
+HUB_DISCOVERY_RULES='[{"id":"router","port":3011,"health_path":"/ready","actions":["restart"]},{"id":"warehouse","port":6065}]'
+```
+
+将端口和健康路径换成本机实际值。未配置探测时目录来源显示“未探测”，启停命令成功只表示脚本正常退出。已配置探测时操作后会立即复核，启动较慢的服务需由脚本等待就绪。
+
+### 3.2 精确指定 systemd 单元
+
+只管理 systemd 时可以省略根目录。在同一个规则数组内列出允许查询的完整单元名称。规则指定 `unit` 时，同 ID 使用 systemd。示例中的两个单元分别属于系统和 Hub 账号的用户会话。
+
+```dotenv
+HUB_DISCOVERY_RULES='[{"id":"router","unit":"yeying-router-localhost.service","scope":"system","actions":["restart"]},{"id":"report","unit":"report.service","scope":"user","actions":["start","stop"]}]'
+```
+
+- 最多配置 32 条规则。ID 以小写字母开头，限小写字母、数字、下划线和短横线，最多 48 个字符。不可重复 ID 或同作用域的单元，不支持通配符和模板单元，不能登记 Hub 自身。
+- Hub 通过 `/usr/bin/systemctl` 读取单元属性，不执行 sudo。默认使用系统级单元。用户级单元要求该账号有运行中的 systemd 用户会话。未加载、别名不符、需要 daemon-reload 或无法查询的单元不进入本次清单。只授予 Hub 账号所需单元和动作的权限。本地策略拒绝执行时命令会失败。
+- `actions` 只允许 `start`、`stop`、`restart`。缺省时仅允许观察。systemd 单元显示当前运行状态，并在时间可用时显示运行时长。可选端口和 HTTP 就绪检查与目录来源相同。单元配置及其依赖由本机管理员维护，Hub 不验证单元文件的完整性。
+- 同一服务只保留一种控制入口。显式清单与默认发现同 ID 或指向同一活动目录时跳过默认发现。显式规则与清单冲突会导致配置预检失败。不同 ID 对应相同业务进程的情况需要人工核对。
+
+### 3.3 在控制台授权
+
+1. 使用已获得目标机器权限、同时列入中心 `HUB_ENROLLMENT_ADMINS` 的钱包登录。普通机器操作人员可以查看候选，无法确认纳管。
+2. 进入「机器运维 → 待纳管服务」，核对机器、服务来源、版本或单元、将开放的动作，确认纳管。纳管只修改管理状态，服务保持原运行状态。
+3. 等待执行记录成功及新清单。已纳管服务对机器操作人员仅开放规则允许的动作。点击「解除纳管」可收回动作，保留服务进程和候选观测。
+4. 更换规则、目录版本或启动脚本内容后，Hub 观测到变化会要求重新确认。升级前保留 SQLite。暂时无法观测时该项目将从当前清单消失，原授权仍保留。永久停用前先解除纳管，再移除本机规则。
+
+自动发现不授予发布权限。固定版本发布、显式健康脚本和任务请使用下面的清单。切换方式前应先解除原纳管，避免重复入口。
+
+### 3.4 使用显式清单登记服务
 
 在机器本地准备清单。首次安装时复制模板，升级时保留原文件。配置完成后在同一个 Hub 的 `backend/.env` 中设置 `HUB_OPERATIONS_FILE=/etc/orchestrator/operations.toml`。
 

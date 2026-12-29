@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../core/api'
 import type { InstanceSchedule } from '../core/types'
 
-export type MachineOperation = 'start_instance' | 'stop_instance' | 'restart_instance' | 'inspect_instance' | 'deploy_instance' | 'run_instance_once'
+export type MachineOperation = 'start_instance' | 'stop_instance' | 'restart_instance' | 'inspect_instance' | 'deploy_instance' | 'run_instance_once' | 'adopt_service' | 'unmanage_service'
 
 export type Workload = {
   instance_id: string
@@ -12,6 +12,11 @@ export type Workload = {
   runtime_version: string | null
   deploy_version: string | null
   port: number | null
+  management?: 'candidate' | 'managed'
+  service_source?: 'release' | 'systemd-system' | 'systemd-user'
+  service_unit?: string
+  permitted_actions?: Array<'start_instance' | 'stop_instance' | 'restart_instance'>
+  uptime_seconds?: number
   probe?: 'tcp' | 'http' | 'none'
   target_revision: string
   stale: boolean
