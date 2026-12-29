@@ -20,8 +20,11 @@ struct Release {
     #[arg(long, default_value = "/opt/deploy")]
     root: PathBuf,
     /// Expected active version, including v prefix and seven-character commit.
+    #[arg(long, required_unless_present = "unpack", conflicts_with = "unpack")]
+    from: Option<String>,
+    /// First installation only. Verify and extract without running any hooks.
     #[arg(long)]
-    from: String,
+    unpack: bool,
     #[arg(long)]
     version: String,
     #[arg(long)]
@@ -91,9 +94,12 @@ fn extract(reader: impl Read, name: &str, stage: &Path) -> Result<()> {
 impl Release {
     fn stage(&self, name: &str, stage: &Path) -> Result<()> {
         let mut bytes = vec![];
-        regular(&self.manifest)?
-            .take(1024 * 1024)
-            .read_to_end(&mut bytes)?;
+        let mut manifest = regular(&self.manifest)?;
+        ensure!(
+            manifest.metadata()?.len() <= 1024 * 1024,
+            "manifest too large"
+        );
+        manifest.read_to_end(&mut bytes)?;
         ensure!(
             hex::encode(Sha256::digest(&bytes)) == self.manifest_sha256,
             "manifest digest mismatch"
@@ -149,30 +155,38 @@ impl Release {
 
     fn apply(&self, history: &mut fs::File) -> Result<u8> {
         let pattern = regex::Regex::new(r"^v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7}$")?;
-        ensure!(
-            pattern.is_match(&self.version)
-                && pattern.is_match(&self.from)
-                && self.version != self.from,
-            "expected two distinct vX.Y.Z-abcdef0 versions"
-        );
+        ensure!(pattern.is_match(&self.version), "expected vX.Y.Z-abcdef0");
         let link = self.root.join(&self.module);
-        let current = self
-            .root
-            .join(format!("{}-service-{}", self.module, self.from));
         let name = format!("{}-service-{}", self.module, self.version);
         let target = self.root.join(&name);
+        ensure!(
+            !target.try_exists()? && !target.is_symlink(),
+            "target already exists"
+        );
+        let stage = tempfile::tempdir_in(&self.root)?;
+        if self.unpack {
+            ensure!(
+                !link.try_exists()? && !link.is_symlink(),
+                "already installed"
+            );
+            self.stage(&name, stage.path())?;
+            fs::rename(stage.path().join(&name), &target)?;
+            self.record(history, "unpacked")?;
+            return Ok(0);
+        }
+        let from = self.from.as_ref().context("missing current version")?;
+        ensure!(
+            pattern.is_match(from) && self.version != *from,
+            "invalid or unchanged current version"
+        );
+        let current = self.root.join(format!("{}-service-{from}", self.module));
         ensure!(
             link.is_symlink()
                 && link.canonicalize()? == current
                 && !current.join(".first-install-pending").exists(),
             "active release changed or incomplete"
         );
-        ensure!(
-            !target.try_exists()? && !target.is_symlink(),
-            "target already exists"
-        );
         let service = Service::new(self, &current)?;
-        let stage = tempfile::tempdir_in(&self.root)?;
         self.stage(&name, stage.path())?;
         service.health(&current)?;
         let next = stage.path().join("next");
@@ -239,7 +253,12 @@ impl Release {
             "from":self.from,"version":self.version,"manifest_sha256":self.manifest_sha256,"status":status})
         )?;
         file.sync_data()?;
-        eprintln!("{} {} -> {} {status}", self.module, self.from, self.version);
+        eprintln!(
+            "{} {} -> {} {status}",
+            self.module,
+            self.from.as_deref().unwrap_or("initial"),
+            self.version
+        );
         Ok(())
     }
 
@@ -259,7 +278,11 @@ impl Release {
         history
             .try_lock()
             .context("another release is in progress")?;
-        self.apply(&mut history)
+        let result = self.apply(&mut history);
+        if result.is_err() {
+            self.record(&mut history, "failed")?;
+        }
+        result
     }
 }
 

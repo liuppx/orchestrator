@@ -1,27 +1,27 @@
 # 部署与运维
 
-本文记录生产环境配置、构建、启停和检查流程。接入现有机器、YeYing 服务和脚本任务，请按[机器运维试点](./machine-operations.md)执行。建议先上报只读清单，再逐项开放操作。仓库根目录的 README 只保留本地快速开始。
+首次部署和后续版本切换请按[Backend、Hub 安装与单服务升级](service-release.md)执行。接入现有机器、YeYing 服务和脚本任务，请按[机器运维试点](./machine-operations.md)执行。建议先上报只读清单，再逐项开放操作。仓库根目录的 README 只保留本地快速开始。
 
 ## 配置
 
-在每个环境使用同一个配置路径。首次部署从仓库根目录创建：
+在每个环境使用同一个配置路径。首次部署从对应版本目录创建：
 
 ```bash
-test -f backend/.env || cp backend/.env.template backend/.env
+test -f backend/.env || install -m 0600 backend/.env.template backend/.env
 ```
 
 编辑 `backend/.env`，按当前环境填写配置。生产至少设置 `ROUTER_API_KEY`、`HUB_SESSION_SECRET` 和 `HUB_INTERNAL_TOKEN`；Runtime Node 运维及 Machine Hub 凭证/受控命令管理使用独立的 `HUB_ADMIN_TOKEN`。Hub 凭证由内部 API 签发、数据库仅存摘要；签发响应中的 token 只显示一次，部署者需立即注入 Hub 本机凭证库。当前管理员 API 尚无用户级 RBAC，只能在受控运维网络经 HTTPS 调用，不得暴露给普通工作台会话。生产环境还应设置 `HUB_PUBLIC_BASE_URL` 为控制台 HTTPS 地址，并配置独立的 `HUB_RUNTIME_DIR` 与 `HUB_INSTANCES_ROOT`。建议将 `HUB_SESSION_COOKIE_SECURE_MODE` 设为 `auto` 或 `always`。该文件包含凭证，应限制为服务账号可读且不要提交到版本库。
 
 ## 构建与依赖
 
-在构建机或目标机从仓库根目录执行：
+在构建机从仓库根目录执行源码构建检查：
 
 ```bash
 (cd backend && cargo build --release --bins --locked)
 (cd web && npm install && npm run build)
 ```
 
-构建机使用 Rust 稳定版、C 工具链、Node.js 22+ 和 npm。构建目标的操作系统、架构和运行库需与部署主机一致。服务包在 `backend/bin/` 提供原生可执行文件，源码构建产物在 `backend/target/release/`。服务包无需安装 Cargo。以下命令在服务包根目录执行，源码构建时将 `backend/bin/` 换成 `backend/target/release/`。
+构建机使用 Rust 稳定版、C 工具链、Node.js 22+ 和 npm。构建目标的操作系统、架构和运行库需与部署主机一致。服务包在 `backend/bin/` 提供原生可执行文件，源码构建产物在 `backend/target/release/`。Backend 与 Hub 分包部署，均无需安装 Cargo。以下命令在服务包根目录执行，源码构建时将 `backend/bin/` 换成 `backend/target/release/`。
 
 升级前保留上一版服务包，备份 PostgreSQL、`backend/.env`、Hub 本机 SQLite、实例目录及本机密钥。先停旧进程再迁移。保留原 schema 版本记录、Hub ID、凭证和本机状态路径。若需回退，先停止新进程并核对数据库版本，恢复匹配的服务包和备份。
 
@@ -47,7 +47,7 @@ bash scripts/starter.sh restart
 bash scripts/starter.sh stop
 ```
 
-默认访问地址为 `http://127.0.0.1:3900/`。启动脚本从 `backend/.env` 读取服务配置；状态和日志默认保存在 `runtime/`。
+默认访问地址为 `http://127.0.0.1:3900/`。启动脚本从 `backend/.env` 读取服务配置；服务包要求设置外置的 `HUB_RUNTIME_DIR` 和 `HUB_INSTANCES_ROOT`。
 
 ## Machine Hub 协议联调
 
@@ -119,7 +119,8 @@ OpenClaw Gateway 是独立常驻进程。WhatsApp 配对命令返回的是进程
 curl -sS http://127.0.0.1:3900/api/v1/public/health
 curl -sS http://127.0.0.1:3900/api/v1/public/ready
 curl -sS http://127.0.0.1:3900/api/v1/public/version
-bash scripts/doctor_full_stack.sh
+bash scripts/health-check.sh --level all
+bash scripts/test.sh --suite smoke
 ```
 
 ## 打包发布
@@ -132,9 +133,9 @@ bash scripts/package.sh --ref HEAD --source-commit HEAD --version 0.1.0 --output
 cat "$output_dir/release-manifest.json"
 ```
 
-清单包含 `orchestrator-service` 服务包和 `orchestrator-web` 静态包。服务包包含六个 Rust 可执行文件、配置模板、独立 Agent、部署模板和运维脚本。静态包包含 `web/dist/` 的构建结果。真实 `backend/.env` 与 `runtime/` 数据保留在部署主机。
+清单包含独立的 `orchestrator-service`、`orchestrator-hub-service` 和 `orchestrator-web`。每个服务包只带对应服务、配置模板、升级工具和所需脚本。真实配置、凭证、数据库和运行数据保留在部署主机。两种服务独立安装与升级，细节见[单服务升级手册](service-release.md)。
 
-两种制品可分别升级和回滚。生产 Nginx 将 `/opt/deploy/static/orchestrator-web/current` 作为站点 root，并仅把 `/api/` 代理到 Orchestrator 服务端口。部署前先迁移并验证 Nginx 配置，再启用 `static-units.conf` 对应静态单元。
+生产 Nginx 将 `/opt/deploy/static/orchestrator-web/current` 作为站点 root，并仅把 `/api/` 代理到 Orchestrator 服务端口。部署前先迁移并验证 Nginx 配置，再启用 `static-units.conf` 对应静态单元。
 
 ```nginx
 server {

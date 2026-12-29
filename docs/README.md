@@ -38,6 +38,7 @@
 ### 运维
 
 - [部署与运维](operations/deployment.md)
+- [Backend、Hub 安装与单服务升级](operations/service-release.md)
 - [机器运维接入](operations/machine-operations.md)
 - [配置说明](operations/configuration.md)
 - [Machine Hub staging 验收](operations/hub-staging-acceptance.md)
