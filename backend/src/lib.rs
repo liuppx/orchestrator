@@ -97,6 +97,11 @@ impl std::ops::Deref for App {
 }
 
 impl App {
+    /// Whether this process is configured to use PostgreSQL as its authoritative store.
+    pub fn database_configured(&self) -> bool {
+        self.pool.is_some()
+    }
+
     pub fn load() -> anyhow::Result<Self> {
         let (vars, root) = load_config(None)?;
         Self::new(vars, root)

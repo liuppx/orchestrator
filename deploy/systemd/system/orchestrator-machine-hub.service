@@ -10,6 +10,7 @@ Group=orchestrator
 WorkingDirectory=/opt/deploy/orchestrator-hub/backend
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 UMask=0077
+ExecStartPre=+/opt/deploy/orchestrator-hub/scripts/ensure-runtime-dependencies.sh hub
 ExecStart=/opt/deploy/orchestrator-hub/scripts/run_machine_hub.sh
 Restart=on-failure
 RestartSec=5s

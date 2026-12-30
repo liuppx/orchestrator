@@ -3,7 +3,8 @@
 package_service() {
   local role=$1 root=$2 commit=$3 binaries=$4 name
   local files=(backend/.env.template scripts/starter.sh scripts/health-check.sh
-    scripts/test.sh scripts/upgrade.sh scripts/service.sh scripts/check-common.sh)
+    scripts/test.sh scripts/upgrade.sh scripts/service.sh scripts/check-common.sh
+    scripts/ensure-runtime-dependencies.sh)
   local bins=(orchestrator-release)
   case "$role" in
     backend)

@@ -24,7 +24,6 @@ case "$1" in
   post-copy)
     cd "$target/backend"
     release_check
-    if ! $hub; then "$binary" migrate; fi
     ;;
   finalize)
     cmp -s "$old/backend/.env" "$config"

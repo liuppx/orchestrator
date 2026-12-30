@@ -22,6 +22,10 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         None | Some("serve") => {
+            if app.database_configured() {
+                eprintln!("Checking PostgreSQL schema and applying pending migrations");
+                db::migrate(&app).await?;
+            }
             let socket =
                 tokio::net::TcpListener::bind(app.get("HUB_BIND_ADDR", "127.0.0.1:3900")).await?;
             eprintln!("Orchestrator listening on {}", socket.local_addr()?);

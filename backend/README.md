@@ -7,7 +7,7 @@
 - `src/main.rs` 和 `src/lib.rs` 负责中心服务启动、Axum 路由和请求校验。配置加载位于[共享库](../crates/shared/src/config.rs)。HTTP 路由定义来自[OpenAPI](../docs/openapi/orchestrator.json)，协议消息见[Hub v1](../docs/protocols/hub-v1.schema.json)。两份契约均在编译时嵌入，构建时需要完整仓库。
 - `src/auth.rs` 管理钱包、通行证和签名会话。`src/catalog.rs`、`src/hubs.rs` 和 `src/tasks.rs` 管理实例、机器、指令和 Project 任务。`src/workspaces.rs` 对接独立业务智能体。
 - 受管机器进程单独维护在 [hub/](../hub/README.md)。`src/workers/` 负责 Node 发布包验证、应用部署和 Warehouse 投递。
-- `src/db.rs` 通过 SQLx 执行 `sql/0001_*.sql` 起的 PostgreSQL 迁移并复用历史版本表。新增变更需追加脚本并注册版本。机器本地记录由 [Hub SQLite](../hub/sql/hub_client.sql) 管理。
+- `src/db.rs` 通过 SQLx 执行 `sql/0001_*.sql` 起的 PostgreSQL 迁移并复用历史版本表。Backend 每次启动时会在 PostgreSQL advisory lock 内自动应用未执行的迁移。新增变更需追加脚本并注册版本。PostgreSQL 服务、数据库和账号需由环境先准备好。机器本地记录由 [Hub SQLite](../hub/sql/hub_client.sql) 管理。
 
 ## 验证
 

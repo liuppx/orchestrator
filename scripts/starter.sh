@@ -12,13 +12,15 @@ cd "$root/backend"
 service_paths
 
 start_service() {
-  local pid
+  local pid role=backend
   if [[ -f "$pidfile" ]] && running "$(cat "$pidfile")"; then
     pid="$(cat "$pidfile")"
     owned "$pid" || { echo "PID belongs to another process" >&2; return 1; }
     echo "Already running pid=$pid"
     return 0
   fi
+  if $hub; then role=hub; fi
+  bash "$root/scripts/ensure-runtime-dependencies.sh" "$role"
   if [[ "$binary" == "$root/backend/bin/"* ]]; then release_check; fi
   mkdir -p "$runtime/logs"
   if $hub; then
