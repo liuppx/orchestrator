@@ -34,7 +34,7 @@ OpenClaw profile 位于 `$HOME/.openclaw-hub-<instance-id>/`。删除实例时�
 
 控制面以 PostgreSQL 保存实例、机器、登录会话和任务。Machine Hub 使用独立的本机 SQLite 保存执行进度和待发送事件。未设置 `HUB_DATABASE_URL` 时，控制面只支持基础检查、旧钱包挑战和单机 Project 文件状态。钱包身份、通行证、机器管理、实例目录和 worker 要使用 PostgreSQL。
 
-在 `backend/.env` 配置数据库连接后，从仓库根目录运行迁移。版本号沿用 `alembic_version` 表。Rust 迁移器使用 PostgreSQL 事务和 advisory lock，按顺序执行编译时嵌入的 `backend/sql/0001_*.sql` 至当前版本。遇到未知版本会中止。已经迁移的库无需重建。
+在 `backend/.env` 配置数据库连接后，Backend 首次启动和每次应用升级时会自动检查并应用待执行迁移。版本号沿用 `alembic_version` 表。Rust 迁移器使用 PostgreSQL 事务和 advisory lock，按顺序执行编译时嵌入的 `backend/sql/0001_*.sql` 至当前版本。遇到未知版本会中止。已经迁移的库无需重建。也可显式调用 `backend/bin/orchestrator migrate` 执行同一检查。
 
 ```bash
 (cd backend && cargo run --locked -- migrate)

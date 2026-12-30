@@ -10,7 +10,7 @@ Orchestrator 后端只有一个服务配置来源：`backend/.env`。模板是 [
 test -f backend/.env || cp backend/.env.template backend/.env
 ```
 
-本地和生产使用同一文件路径，通过不同的值区分环境。后端启动和迁移从该文件读取服务配置。不要在仓库根目录或 `config/` 目录再维护一份 Hub/OpenClaw 服务 env；根层旧配置已移除。模板内按用途解释了监听、PostgreSQL、运行目录、Router、钱包会话、Runtime Node、管理员/Project/worker 凭证和部署 worker 参数。Machine Hub 凭证不配置为 env 明文：管理员通过内部 Hub credential API 签发，数据库只保存摘要；客户端从权限为 `0600` 的本地凭证文件加载 token。Hub 凭证 API 需要已迁移的 PostgreSQL。
+本地和生产使用同一文件路径，通过不同的值区分环境。后端启动和迁移从该文件读取服务配置。配置 PostgreSQL 时，Backend 在监听 HTTP 前自动应用未执行的 schema migrations。数据库服务、目标库和账号需要预先准备好。不要在仓库根目录或 `config/` 目录再维护一份 Hub/OpenClaw 服务 env；根层旧配置已移除。模板内按用途解释了监听、PostgreSQL、运行目录、Router、钱包会话、Runtime Node、管理员/Project/worker 凭证和部署 worker 参数。Machine Hub 凭证不配置为 env 明文：管理员通过内部 Hub credential API 签发，数据库只保存摘要；客户端从权限为 `0600` 的本地凭证文件加载 token。Hub 凭证 API 需要可用的 PostgreSQL。
 
 首次接入可在中心配置 `HUB_ENROLLMENT_ADMINS` 钱包数组、高熵 `HUB_SESSION_SECRET` 和 Hub 可访问的 `HUB_PUBLIC_BASE_URL` HTTPS 源地址。默认关闭控制台接入。接入管理员默认仅管理自己添加的机器，显式设置的 `HUB_MACHINE_OPERATORS` 条目优先。签发与兑换见[接入手册](machine-operations.md)。
 

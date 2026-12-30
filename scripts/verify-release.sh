@@ -67,7 +67,7 @@ HUB_ADMIN_TOKEN=$admin
 HUB_RUNTIME_DIR=$work/control
 HUB_INSTANCES_ROOT=$work/instances
 CONFIG
-(cd "$backend" && backend/bin/orchestrator migrate && bash scripts/starter.sh start && bash scripts/test.sh --suite smoke)
+(cd "$backend" && bash scripts/starter.sh start && bash scripts/test.sh --suite smoke)
 printf 'Authorization: Bearer %s\n' "$admin" | curl --disable -fsS --max-time 5 -H @- \
   -H 'Content-Type: application/json' -d '{"expires_in_seconds":3600}' \
   "$url/api/v1/internal/hubs/smoke/credentials" | jq -er .token > "$work/credential"

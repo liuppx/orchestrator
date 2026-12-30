@@ -114,7 +114,7 @@ for name in $available; do
   if ((start >= deadline)); then
     rc=4
   else
-    timeout=$(jq -n --argjson start "$start" --argjson end "$deadline" '($end-$start)/1000')
+    timeout=$(jq -n --argjson start "$start" --argjson deadline_ms "$deadline" '($deadline_ms-$start)/1000')
     run_case "$name" || rc=$?
   fi
   if ((rc == 0)); then message='passed'; else message="failed (exit $rc)"; fi

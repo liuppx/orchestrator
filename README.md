@@ -6,20 +6,18 @@
 
 以下命令启动控制台。需要联调机器时，另见 [Hub 本地开发](hub/README.md#本地开发)。
 
-准备 Rust 稳定版（已用 1.97.1 验证）和 C 编译工具链、Node.js 22.12+、npm 和 PostgreSQL。在仓库根目录初始化配置和前端依赖。
+准备 Rust 稳定版（已用 1.97.1 验证）和 C 编译工具链、Node.js 22.12+、npm，以及已经运行并创建好数据库和账号的 PostgreSQL。前端首次启动时会检测并安装缺少的 npm 依赖。
 
 ```bash
 test -f backend/.env || cp backend/.env.template backend/.env
-(cd web && npm install)
 ```
 
 编辑 `backend/.env`，填写已有数据库的 `HUB_DATABASE_URL` 和随机生成的 `HUB_SESSION_SECRET`。钱包身份与通行证还需要按[配置说明](docs/operations/configuration.md)设置身份信任目录和 Node 应用。已有配置可以沿用。
 
-在第一个终端启动后端。首次运行和升级后执行迁移，日常启动只需最后一条命令。
+在第一个终端启动后端。启动时会连接配置的 PostgreSQL、自动应用尚未执行的数据库迁移，然后开始监听。数据库地址、数据库和账号仍需提前配置。
 
 ```bash
 cd backend
-cargo run --locked -- migrate
 cargo run --locked
 ```
 

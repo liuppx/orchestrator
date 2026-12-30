@@ -28,7 +28,7 @@ bash scripts/verify-release.sh "$before" "$after"
 
 社区发布器提供隔离的源码检出和空输出目录。`--ref` 指向发布提交，`--source-commit` 指向其源代码提交，`--version` 为不带 v 的三段版本。打包脚本只构建本机架构制品，不推送、打标签或部署。Web 使用 Node.js 22.12+，从指定提交单独导出源码并执行 npm install。本仓库未跟踪 npm 锁文件，依赖版本可能随 registry 变化。Rust 构建锁定根目录 Cargo.lock。
 
-安装前按受信来源校验清单和制品摘要。服务包只分发模板，`runtime/` 的凭证、SQLite、进程状态和日志均留在机器上。Backend 和 Hub 检查脚本依赖 Bash、jq 1.6+ 和 ps，Backend 另需 curl。升级前先确认依赖齐全。停止服务默认先等待 30 秒，超时后重新确认进程归属，再强制停止并等待 5 秒。可用 `STOP_TIMEOUT_SECONDS` 与 `FORCE_STOP_TIMEOUT_SECONDS` 调整。
+安装前按受信来源校验清单和制品摘要。服务包只分发模板，`runtime/` 的凭证、SQLite、进程状态和日志均留在机器上。Backend 和 Hub 启动脚本会检测运维工具依赖。Backend 需要 jq、curl 和 ps，Hub 需要 jq 和 ps。缺少工具时，Linux 使用 apt、dnf 或 apk 安装，macOS 使用 Homebrew。Linux 安装要求 root 或免密 sudo。Hub 的 Rust 进程自身无需 jq 或 curl，检查用于保证随包提供的健康和验收命令可用。PostgreSQL 服务、数据库和账号需要提前配置，Backend 启动会自动应用未执行的 migration。`starter.sh start` 默认最多等待 Backend readiness 120 秒，超时后停止这次启动并返回失败。可用 `STARTUP_TIMEOUT_SECONDS` 调整等待时间。停止服务默认先等待 30 秒，超时后重新确认进程归属，再强制停止并等待 5 秒。可用 `STOP_TIMEOUT_SECONDS` 与 `FORCE_STOP_TIMEOUT_SECONDS` 调整。
 
 ### 健康检查与自动化测试
 
@@ -71,7 +71,6 @@ cd "/opt/deploy/$module-service-$version"
 install -m 0600 backend/.env.template backend/.env
 vi backend/.env
 backend/bin/orchestrator check-release
-backend/bin/orchestrator migrate
 ```
 
 **受管机 Hub** 在独立 Hub 版本目录执行下面的命令。使用控制台签发的接入码，在交互提示中输入。`--configure-only` 创建自己的配置和凭证，后续由标准脚本管理。既有 Hub 从原安装复制 `backend/.env` 并保留同一机器 ID、凭证、SQLite、计划和实例路径，跳过接入码步骤。先停用旧的 systemd 或 launchd 单元，确认只有一个管理入口。
@@ -81,7 +80,7 @@ bash scripts/install_machine_hub.sh --configure-only https://orchestrator.exampl
 bash scripts/run_machine_hub.sh --check-release
 ```
 
-**两个模块** 分别在自己的版本目录完成首启。若失败，查看 `HUB_RUNTIME_DIR` 下对应的日志并在该目录修复配置，必要时先运行 `bash scripts/starter.sh stop`。通过验收后才创建活动链接。
+**两个模块** 分别在自己的版本目录完成首启。Backend 会在进程启动时自动连接 PostgreSQL 并应用待执行迁移。若失败，查看 `HUB_RUNTIME_DIR` 下对应的日志并在该目录修复配置，必要时先运行 `bash scripts/starter.sh stop`。通过验收后才创建活动链接。
 
 ```bash
 bash scripts/starter.sh start
@@ -108,7 +107,7 @@ read -r -p '审批记录中的 manifest SHA-256 ' approved_sha
   --from "$current" --version "$next" --manifest "$manifest" --manifest-sha256 "$approved_sha"
 ```
 
-工具按模块锁定 `/opt/deploy/.<module>.releases.jsonl`，在本机校验当前链接、仓库、单元、完整版本、目标路径、摘要和归档内容。目标版本的 `scripts/upgrade.sh` 先检查旧配置，再停止旧进程，复制 `backend/.env` 并限制为 0600。Backend 执行迁移，Hub 预检凭证及适配器。新进程通过健康检查、冒烟和 finalize 后才原子切换链接。升级有短暂停机。检查日志中的目标版本、摘要和结果，保留旧版供人工恢复。
+工具按模块锁定 `/opt/deploy/.<module>.releases.jsonl`，在本机校验当前链接、仓库、单元、完整版本、目标路径、摘要和归档内容。目标版本的 `scripts/upgrade.sh` 先检查旧配置，再停止旧进程并复制权限受限的 `backend/.env`。Backend 在进程启动时执行数据库迁移，Hub 预检凭证及适配器。新进程通过健康检查、冒烟和 finalize 后才原子切换链接。升级有短暂停机。检查日志中的目标版本、摘要和结果，保留旧版供人工恢复。
 
 | 结果 | 处理 |
 | --- | --- |

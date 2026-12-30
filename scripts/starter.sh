@@ -12,13 +12,20 @@ cd "$root/backend"
 service_paths
 
 start_service() {
-  local pid
+  local pid role=backend startup_timeout deadline
   if [[ -f "$pidfile" ]] && running "$(cat "$pidfile")"; then
     pid="$(cat "$pidfile")"
     owned "$pid" || { echo "PID belongs to another process" >&2; return 1; }
     echo "Already running pid=$pid"
     return 0
   fi
+  if $hub; then role=hub; fi
+  bash "$root/scripts/ensure-runtime-dependencies.sh" "$role"
+  startup_timeout="${STARTUP_TIMEOUT_SECONDS:-120}"
+  [[ "$startup_timeout" =~ ^([1-9][0-9]{0,3})$ && "$startup_timeout" -le 3600 ]] || {
+    echo "Invalid STARTUP_TIMEOUT_SECONDS" >&2
+    return 2
+  }
   if [[ "$binary" == "$root/backend/bin/"* ]]; then release_check; fi
   mkdir -p "$runtime/logs"
   if $hub; then
@@ -35,6 +42,25 @@ start_service() {
   fi
   printf '%s\n' "$pid" > "$pidfile.$$"
   mv "$pidfile.$$" "$pidfile"
+  if ! $hub; then
+    deadline=$((SECONDS + startup_timeout))
+    while ((SECONDS <= deadline)); do
+      if ! running "$pid" || ! owned "$pid"; then
+        [[ "$(cat "$pidfile" 2>/dev/null || true)" != "$pid" ]] || rm -f "$pidfile"
+        echo "Backend exited before readiness; inspect $log" >&2
+        return 1
+      fi
+      if curl --disable --silent --fail --max-time 2 "$(backend_url)/api/v1/public/ready" \
+        | jq -e '.ok == true' >/dev/null 2>&1; then
+        echo "Started pid=$pid log=$log"
+        return 0
+      fi
+      sleep 1
+    done
+    echo "Backend readiness timed out after ${startup_timeout}s; stopping pid=$pid" >&2
+    stop_service || echo "Backend shutdown after readiness timeout needs attention" >&2
+    return 1
+  fi
   echo "Started pid=$pid log=$log"
 }
 wait_for_exit() {
