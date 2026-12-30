@@ -1,45 +1,39 @@
 [package]
 name = "orchestrator"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 default-run = "orchestrator"
 
 [dependencies]
-anyhow = "1"
-axum = "0.8"
-base64 = "0.22"
-chrono = { version = "0.4", features = ["serde"] }
-chrono-tz = "0.10"
-clap = { version = "4", features = ["derive"] }
-croner = "3"
-dotenvy = "0.15"
-ed25519-dalek = { version = "2", features = ["pem"] }
-fernet = { version = "0.2", default-features = false, features = ["rustcrypto"] }
-flate2 = "1"
-hex = "0.4"
-hmac = "0.12"
-jsonschema = { version = "0.33", default-features = false }
-k256 = "0.13"
-nix = { version = "0.30", features = ["signal", "process", "user", "fs", "time"] }
-rand = "0.8"
-regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-serde_yaml = "0.9"
-sha2 = "0.10"
-sha3 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = [
-    "runtime-tokio-rustls", "postgres", "sqlite", "chrono", "json",
-] }
-subtle = "2"
-sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
-tar = { version = "0.4", default-features = false }
-tempfile = "3"
-thiserror = "2"
-tokio = { version = "1", features = ["full"] }
-toml = "0.9"
-uuid = { version = "1", features = ["v4", "serde"] }
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+clap.workspace = true
+ed25519-dalek.workspace = true
+fernet.workspace = true
+hex.workspace = true
+hmac.workspace = true
+jsonschema.workspace = true
+k256.workspace = true
+nix.workspace = true
+orchestrator-shared.workspace = true
+rand.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+sha3.workspace = true
+sqlx = { workspace = true, features = ["postgres"] }
+subtle.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
+# The cross-process tests also inspect the Hub's SQLite journal.
+sqlx = { workspace = true, features = ["sqlite"] }
 tower = { version = "0.5", features = ["util"] }

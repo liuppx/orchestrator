@@ -182,6 +182,8 @@ async fn public_endpoints_and_authorization() {
         "agents",
         "agent/types",
         "auth/me",
+        "machine-enrollments",
+        "machine/enrollments",
     ] {
         call(&api, "GET", &format!("public/{path}"), json!({}), "", 401).await;
     }
@@ -262,7 +264,7 @@ fn protocol_validate_payloads() {
         "operation": "create_instance",
         "create_payload": {"name":"daily","prompt":"test","kind":"cli_task","deployment_mode":"scheduled","schedule":schedule}
     });
-    hubs::validate_command(&cmd).unwrap();
+    protocol::validate_command(&cmd).unwrap();
     for (k, val) in [
         ("codex_sandbox", json!("unsafe")),
         ("raw_command", json!("not supported")),
@@ -271,16 +273,16 @@ fn protocol_validate_payloads() {
     ] {
         let mut invalid = cmd.clone();
         invalid["create_payload"][k] = val;
-        assert!(hubs::validate_command(&invalid).is_err())
+        assert!(protocol::validate_command(&invalid).is_err())
     }
     cmd["operation"] = json!("start_instance");
-    assert!(hubs::validate_command(&cmd).is_err());
+    assert!(protocol::validate_command(&cmd).is_err());
     assert!(
-        hubs::validate_command(&json!({"operation":"deploy_instance","runtime_type":"codex"}))
+        protocol::validate_command(&json!({"operation":"deploy_instance","runtime_type":"codex"}))
             .is_err()
     );
     assert!(
-        catalog::validate_create(
+        protocol::validate_create(
             "openclaw",
             &json!({"name":"demo","kind":"dingtalk","dingtalk_client_id":"app"})
         )
@@ -295,9 +297,9 @@ fn schedule_validation() {
         json!({"kind":"cron","expr":"* * * * *","timezone":"invalid"}),
         json!({"kind":"interval","seconds":3600,"expr":"0 * * * *"}),
     ] {
-        assert!(catalog::schedule(&bad).is_err(), "{bad}")
+        assert!(protocol::schedule(&bad).is_err(), "{bad}")
     }
-    catalog::schedule(&json!({"kind":"cron","expr":"0 * * * *","timezone":"Asia/Shanghai"}))
+    protocol::schedule(&json!({"kind":"cron","expr":"0 * * * *","timezone":"Asia/Shanghai"}))
         .unwrap()
 }
 #[test]
@@ -330,7 +332,7 @@ fn identifiers_and_operator_defaults() {
     )
     .unwrap();
     assert!(a.operators("wallet").is_empty());
-    assert!(catalog::model_allowed(&a, "unlisted").is_err())
+    assert!(protocol::model_allowed(&a, "unlisted").is_err())
 }
 #[test]
 fn http_and_machine_contracts_are_consistent() {
@@ -356,4 +358,64 @@ fn http_and_machine_contracts_are_consistent() {
         }
     }
     assert!(!VALIDATORS.is_empty())
+}
+
+#[tokio::test]
+async fn api_errors_have_stable_codes_and_matching_request_ids() {
+    let api = router(app(Path::new("")));
+    for (method, path, status, code) in [
+        ("GET", "public/auth/me", 401, "UNAUTHORIZED"),
+        ("GET", "public/notfound", 404, "NOT_FOUND"),
+        (
+            "POST",
+            "public/machine/enrollments/abc:unknown",
+            404,
+            "NOT_FOUND",
+        ),
+        ("POST", "public/ready", 405, "METHOD_NOT_ALLOWED"),
+        (
+            "POST",
+            "public/machine/enrollments",
+            422,
+            "INVALID_ARGUMENT",
+        ),
+        (
+            "POST",
+            "public/machine/enrollments/abc:revoke",
+            401,
+            "UNAUTHORIZED",
+        ),
+    ] {
+        let (headers, body) = call(&api, method, path, json!({}), "", status).await;
+        assert_eq!(body["code"], 1);
+        assert_eq!(body["error_code"], code);
+        assert_eq!(headers["x-request-id"], text(&body["request_id"]));
+        assert!(Uuid::parse_str(text(&body["request_id"])).is_ok());
+        assert_eq!(body["detail"], body["message"]);
+        assert_eq!(headers["cache-control"], "no-store");
+    }
+}
+
+#[test]
+fn openapi_documents_access_and_error_contracts() {
+    for (path, entry) in API["paths"].as_object().unwrap() {
+        let internal = path.starts_with("/api/v1/internal/");
+        assert!(
+            internal || path.starts_with("/api/v1/public/") || path.starts_with("/api/v1/admin/")
+        );
+        for op in entry.as_object().unwrap().values() {
+            assert!(op["security"].is_array(), "{path}");
+            if internal {
+                assert!(!list(&op["security"]).is_empty(), "{path}");
+            }
+            assert_eq!(
+                op["responses"]["default"]["$ref"],
+                "#/components/responses/ApiError"
+            );
+        }
+    }
+    assert_eq!(
+        API["paths"]["/api/v1/internal/hubs/{hub_id}/commands"]["get"]["deprecated"],
+        true
+    );
 }

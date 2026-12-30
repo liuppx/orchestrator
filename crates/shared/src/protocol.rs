@@ -1,0 +1,159 @@
+//! Single definition of command validation and the operator confirmation revision.
+use crate::{Error, Result, config::Settings, digest, select, text};
+use serde_json::{Value as V, json};
+use std::{collections::HashMap, sync::LazyLock};
+
+pub const OPS: &str = "yeying-operations";
+
+fn check(ok: bool, status: u16, msg: &'static str) -> Result<()> {
+    if ok { Ok(()) } else { Err(Error(status, msg)) }
+}
+
+pub fn schema(name: &str, v: &V) -> Result<()> {
+    static CONTRACT: LazyLock<HashMap<String, jsonschema::Validator>> = LazyLock::new(|| {
+        let doc: V =
+            serde_json::from_str(include_str!("../../../docs/protocols/hub-v1.schema.json"))
+                .unwrap();
+        [
+            "HubOpenClawCreatePayloadV1",
+            "HubCliTaskCreatePayloadV1",
+            "HubCommandV1",
+            "HubCommandEventV1",
+            "HubScheduledRunEventV1",
+            "HubCommandIssueRequestV1",
+            "HubInstanceScheduleV1",
+        ]
+        .into_iter()
+        .map(|name| {
+            let root = json!({"$defs":doc["$defs"],"$ref":format!("#/$defs/{name}")});
+            (
+                name.to_string(),
+                jsonschema::options()
+                    .should_validate_formats(true)
+                    .build(&root)
+                    .unwrap(),
+            )
+        })
+        .collect()
+    });
+    check(
+        CONTRACT[name].is_valid(v),
+        422,
+        "Hub protocol validation failed",
+    )
+}
+pub fn schedule(v: &V) -> Result<()> {
+    schema("HubInstanceScheduleV1", v)?;
+    if let Some(z) = v["timezone"].as_str() {
+        check(z.parse::<chrono_tz::Tz>().is_ok(), 422, "invalid timezone")?;
+    }
+    let expr = text(&v["expr"]);
+    check(
+        if v["kind"] == "interval" {
+            v["seconds"].is_number() && v["expr"].is_null()
+        } else {
+            expr.split_whitespace().count() == 5
+                && expr.parse::<croner::Cron>().is_ok()
+                && v["seconds"].is_null()
+        },
+        422,
+        "invalid schedule",
+    )
+}
+pub fn validate_create(rt: &str, p: &V) -> Result<()> {
+    let cli = matches!(rt, "codex" | "claude-code");
+    schema(
+        if cli {
+            "HubCliTaskCreatePayloadV1"
+        } else {
+            "HubOpenClawCreatePayloadV1"
+        },
+        p,
+    )?;
+    let scheduled = p["deployment_mode"] == "scheduled";
+    check(
+        scheduled == p["schedule"].is_object(),
+        422,
+        "invalid deployment mode",
+    )?;
+    if scheduled {
+        schedule(&p["schedule"])?;
+    }
+    if cli {
+        check(
+            scheduled
+                && p[if rt == "codex" {
+                    "claude_permission_mode"
+                } else {
+                    "codex_sandbox"
+                }]
+                .is_null(),
+            422,
+            "invalid CLI policy",
+        )
+    } else {
+        let ding = p["kind"] == "dingtalk";
+        check(
+            rt == "openclaw"
+                && ding == !text(&p["dingtalk_client_id"]).is_empty()
+                && ding == !text(&p["dingtalk_client_secret_envelope"]).is_empty(),
+            422,
+            "invalid message channel",
+        )
+    }
+}
+pub fn model_allowed(a: &Settings, model: &str) -> Result<()> {
+    let allowed = a
+        .value("HUB_MODEL_ALLOWLIST")
+        .unwrap_or("gpt-5.3-codex,gpt-5.1-mini")
+        .trim();
+    check(
+        allowed.is_empty() || allowed.split(',').any(|s| s.trim() == model),
+        400,
+        "model not in allowlist",
+    )
+}
+pub fn validate_command(b: &V) -> Result<()> {
+    let op = text(&b["operation"]);
+    let rt = text(&b["runtime_type"]);
+    let create = &b["create_payload"];
+    let payload = &b["operation_payload"];
+    let expected = match op {
+        "get_instance_logs" => "get_logs",
+        "update_instance_model" => "update_model",
+        "diagnose_instance" => "diagnose",
+        "run_instance_once" => "run_once",
+        "cancel_run" => "cancel_run",
+        _ => "",
+    };
+    check(
+        (op == "create_instance") == create.is_object()
+            && (expected.is_empty() == payload.is_null())
+            && text(&payload["kind"]) == expected,
+        422,
+        "invalid command payload",
+    )?;
+    check(
+        (!matches!(op, "deploy_instance" | "adopt_service" | "unmanage_service") || rt == OPS)
+            && (!matches!(expected, "get_logs" | "update_model" | "diagnose") || rt == "openclaw"),
+        422,
+        "incompatible operation",
+    )?;
+    if create.is_object() {
+        validate_create(rt, create)?;
+    }
+    Ok(())
+}
+// A new poll increments inventory_revision even if the target is unchanged.
+// Bind confirmation to the workload itself. Never include a capture timestamp.
+pub fn target_revision(item: &V) -> String {
+    digest(
+        select(
+            item,
+            "instance_id runtime_type workload_type display_name runtime_version
+            deploy_version port observed_state probe capabilities schedule service_source service_unit
+            management permitted_actions service_fingerprint service_generation",
+        )
+        .to_string(),
+    )
+}

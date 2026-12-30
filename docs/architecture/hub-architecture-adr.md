@@ -55,7 +55,7 @@ Backend 负责“谁可以让哪台机器上的哪个服务或实例做什么”
 
 首版采用 Hub 主动发起的 HTTPS 请求和短轮询/长轮询，不要求 Hub 暴露入站端口，不把 WebSocket、gRPC、Kubernetes 或 SSH 作为上线前提。协议使用版本化 JSON API。[Hub v1 契约](../protocols/hub-v1.schema.json)约束机器消息，[HTTP 契约](../openapi/orchestrator.json)约束请求。Rust 服务和客户端编译时嵌入契约，`backend/src/catalog.rs` 与 `backend/src/hubs.rs` 检查跨字段约束。修改协议时同步更新两份契约，并在 `backend/` 执行 `cargo test --locked`。
 
-客户端入口位于 `backend/src/machine.rs`，适配器和本地持久化位于 `backend/src/machine/`。每轮同步上报心跳、补发未确认的事件并上报清单，再领取一条命令。SQLite 事务保存命令状态和待发送事件。执行前先持久化 running，执行中断且无法确认副作用时回报 unknown，避免重复发布或配对。非回环地址必须使用 HTTPS。
+客户端入口位于 [hub/src/main.rs](../../hub/src/main.rs)，适配器和本地持久化位于 [hub/src/](../../hub/src/)。中心接入接口位于 [backend/src/hubs.rs](../../backend/src/hubs.rs)，两端共用[协议校验](../../crates/shared/src/protocol.rs)。每轮同步上报心跳、补发未确认的事件并上报清单，再领取一条命令。SQLite 事务保存命令状态和待发送事件。执行前先持久化 running，执行中断且无法确认副作用时回报 unknown，避免重复发布或配对。非回环地址必须使用 HTTPS。
 
 工作台通过 Backend 校验所有权和机器权限。Machine Hub 在本机执行固定操作，将配置和密钥保存到受限目录。DingTalk 和模型 API 密钥使用每台机器独立的 Fernet 密钥加密后写入命令，客户端解密后使用。日常运行无需直接访问控制面数据库。
 
@@ -76,7 +76,7 @@ Backend 负责“谁可以让哪台机器上的哪个服务或实例做什么”
 | POST | `/hubs/{hub_id}/credentials/{credential_id}/revoke` | 管理员 `HUB_ADMIN_TOKEN` | 撤销凭证；最多允许三个并行有效凭证用于轮换 |
 | POST | `/hubs/{hub_id}/heartbeat` | Hub 自身 Bearer 凭证 | 更新机器/Adapter 元数据并返回轮询间隔 |
 | PUT | `/hubs/{hub_id}/inventory` | Hub 自身 Bearer 凭证 | 按单调 revision 写入完整 Runtime inventory；相同 revision 只接受相同内容 |
-| GET | `/hubs/{hub_id}/commands?limit=10` | Hub 自身 Bearer 凭证 | 领取带 60 秒 lease 的命令，attempt 单调递增；同一实例串行领取；过期 lease 可被新 attempt 回收 |
+| POST | `/hubs/{hub}/commands:claim?limit=10` | Hub 自身 Bearer 凭证 | 领取带 60 秒 lease 的命令，attempt 单调递增；同一实例串行领取；过期 lease 可被新 attempt 回收 |
 | POST | `/hubs/{hub_id}/commands/{command_id}/lease` | Hub 自身 Bearer 凭证 | 按 command ID 与 attempt 续租；已过期、被回收或 attempt 不匹配时返回 409 |
 | POST | `/hubs/{hub_id}/events` | Hub 自身 Bearer 凭证 | 按连续 sequence 批量写入事件；相同事件重放返回已确认 cursor；有效 lease 内的运行进度续租 |
 | POST | `/hubs/{hub_id}/commands` | 管理员 `HUB_ADMIN_TOKEN` | 受控调试/运维入口；仅允许已上报能力且在最新 inventory 中存在的实例，支持每 Hub 幂等键，最长 24 小时；状态操作 revision 必须递增 |

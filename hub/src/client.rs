@@ -1,0 +1,148 @@
+//! Backend transport, heartbeat, inventory and synchronization loop.
+use super::*;
+
+impl Client {
+    pub(super) fn token(&self) -> A<String> {
+        private(&self.credential)?;
+        let token = fs::read_to_string(&self.credential)?.trim().to_owned();
+        ensure!(
+            token.len() >= 32 && !token.contains(['\n', '\r']),
+            "invalid credential"
+        );
+        Ok(token)
+    }
+    pub(super) async fn request(&self, method: Method, path: &str, body: V) -> A<V> {
+        let mut req = self
+            .a
+            .http
+            .request(method, format!("{}/{path}", self.base))
+            .timeout(Wait::from_secs(
+                self.a
+                    .num("HUB_CLIENT_REQUEST_TIMEOUT_SECONDS", 15)
+                    .clamp(1, 25) as u64,
+            ))
+            .bearer_auth(self.token()?);
+        if !body.is_null() {
+            req = req.json(&body)
+        }
+        let resp = req.send().await?.error_for_status()?.json::<V>().await?;
+        ensure!(
+            resp["protocol_version"] == "1.0",
+            "invalid protocol version"
+        );
+        Ok(resp)
+    }
+    pub(super) async fn heartbeat(&self) -> A<()> {
+        let host = sysinfo::System::host_name()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "local".into());
+        let resources = self
+            .sampler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .snapshot();
+        self.request(
+            Method::POST,
+            "heartbeat",
+            json!({
+                "protocol_version": "1.0",
+                "hostname": host,
+                "operating_system": env::consts::OS,
+                "architecture": env::consts::ARCH,
+                "resources": resources,
+                "hub_version": option_env!("ORCHESTRATOR_HUB_VERSION")
+                    .unwrap_or_else(|| self.a.get("HUB_CLIENT_VERSION",env!("CARGO_PKG_VERSION"))),
+                "adapters": self.adapters
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+    pub(super) fn operations(&self) -> A<&operations::Operations> {
+        self.ops
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("operations adapter disabled"))
+    }
+    pub(super) fn items(&self) -> A<Vec<V>> {
+        let mut items = vec![];
+        for ad in &self.adapters {
+            let rt = text(&ad["runtime_type"]);
+            if rt == protocol::OPS {
+                if let Some(ops) = &self.ops {
+                    items.extend(ops.items());
+                }
+            } else if rt == "simulated" {
+                items.push(json!({
+                    "runtime_type": rt,
+                    "instance_id": "simulated-1",
+                    "display_name": "Simulated Runtime",
+                    "observed_state": state::read(&self.dir.join("simulated.json"),json!("stopped"))?,
+                    "observed_at": Utc::now(),
+                    "capabilities": ad["capabilities"]
+                }));
+            } else {
+                items.extend(self.discover(rt)?);
+            }
+        }
+        Ok(items)
+    }
+    async fn inventory(&self, db: &mut Conn) -> A<()> {
+        let rev = meta(db, "inventory_revision").await?.parse::<i32>()? + 1;
+        let mut items = self.items()?;
+        if let Some(ops) = &self.ops {
+            ops.probe(&mut items).await?;
+        }
+        if let Some(source) = &self.discovery {
+            source.inventory(db, &mut items).await?;
+        }
+        let body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":items});
+        set(db, "inventory_revision", &rev.to_string()).await?;
+        let ack = self.request(Method::PUT, "inventory", body).await?;
+        ensure!(ack["accepted_revision"] == rev, "incorrect inventory ack");
+        Ok(())
+    }
+    pub(super) fn mark_ready(&self) {
+        let marker = format!("{} {}\n", std::process::id(), Utc::now().timestamp());
+        if let Err(e) = write_private(&self.dir.join("ready"), marker.as_bytes()) {
+            eprintln!("Failed to record Hub readiness: {e}");
+        }
+    }
+    async fn claim(&self) -> A<V> {
+        match self
+            .request(Method::POST, "commands:claim?limit=1", json!({}))
+            .await
+        {
+            // Older control planes lack the action route. Never repeat a claim
+            // after a timeout, an authorization failure or a server error.
+            Err(e)
+                if e.downcast_ref::<reqwest::Error>()
+                    .and_then(reqwest::Error::status)
+                    .is_some_and(|s| matches!(s.as_u16(), 404 | 405)) =>
+            {
+                self.request(Method::GET, "commands?limit=1", V::Null).await
+            }
+            result => result,
+        }
+    }
+    pub(super) async fn cycle(&self, db: &mut Conn) -> A<()> {
+        self.heartbeat().await?;
+        flush(self, db).await?;
+        self.inventory(db).await?;
+        let res = self.claim().await?;
+        self.mark_ready();
+        for c in list(&res["commands"]) {
+            self.command(db, c).await?;
+            flush(self, db).await?;
+            self.inventory(db).await?;
+        }
+        self.schedules(db).await?;
+        flush(self, db).await?;
+        println!(
+            "hub={} inventory_revision={} commands={} pending_events=0",
+            self.a.get("HUB_ID", ""),
+            meta(db, "inventory_revision").await?,
+            list(&res["commands"]).len()
+        );
+        Ok(())
+    }
+}

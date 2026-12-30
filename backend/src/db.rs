@@ -103,16 +103,7 @@ pub(super) fn lock(path: &Path) -> Result<fs::File> {
     };
     f().map_err(|_| err(503, "state lock unavailable"))
 }
-pub(super) fn read(p: &Path, default: V) -> Result<V> {
-    match fs::read(p) {
-        Ok(b) => serde_json::from_slice(&b).map_err(|_| err(503, "invalid state")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(default),
-        Err(_) => Err(err(503, "state unavailable")),
-    }
-}
-pub(super) fn save(p: &Path, v: &V) -> Result<()> {
-    write_private(p, v.to_string().as_bytes()).map_err(|_| err(503, "cannot persist state"))
-}
+pub(super) use orchestrator_shared::state::{read, save};
 
 #[derive(clap::Parser)]
 struct Init {
@@ -204,7 +195,7 @@ pub async fn import(mut a: App) -> anyhow::Result<()> {
             .filter(|s| !s.is_empty())
         {
             cfg["dingtalk_client_secret_ref"] =
-                json!(machine::runtimes::store_secret(&secrets, k, s)?)
+                json!(orchestrator_shared::state::store_secret(&secrets, k, s)?)
         }
         let profile = format!("hub-{k}");
         let workspace = root.join(k).join("workspace");

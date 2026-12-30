@@ -26,6 +26,7 @@
 - [系统架构与产品边界](architecture/system-architecture.md)
 - [生产机器控制面详细设计](architecture/生产机器控制面设计.md)
 - [控制面能力与接口](architecture/control-plane-overview.md)
+- [HTTP 接口兼容与升级顺序](openapi/README.md)
 - [控制面技术设计历史快照（2026-10-31）](architecture/control-plane-design.md)
 - [数据结构与保留边界](architecture/data-structure.md)
 - [Hub 架构决策](architecture/hub-architecture-adr.md)

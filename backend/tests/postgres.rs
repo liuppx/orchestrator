@@ -15,6 +15,39 @@ use uuid::Uuid;
 // The production binary enforces one Hub per host, including --once.
 static HUB_PROCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+// Cargo exposes CARGO_BIN_EXE only for binaries in this package. Resolve the
+// sibling package once, and only for tests which actually run a Hub process.
+fn hub_binary() -> &'static str {
+    static BINARY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let build = std::process::Command::new(env!("CARGO"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "build",
+                "--locked",
+                "-p",
+                "orchestrator-machine-hub",
+                "--message-format=json-render-diagnostics",
+            ])
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .expect("build Hub");
+        assert!(build.status.success(), "Hub build failed");
+        String::from_utf8(build.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<V>(line).ok())
+            .find(|artifact| {
+                artifact["target"]["name"] == "orchestrator-machine-hub"
+                    && artifact["executable"].is_string()
+            })
+            .expect("Hub executable")["executable"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    &BINARY
+}
+
 const WALLET: &str = "0x1234567890123456789012345678901234567890";
 const DID: &str = "did:yeying:wid_12345678901234567890123456789012";
 const SCOPE: [&str; 4] = [
@@ -211,7 +244,7 @@ impl Lab {
         let _guard = HUB_PROCESS.lock().await;
         let root = self.root.path();
         let res = self
-            .command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"))
+            .command(hub_binary())
             .env("HUB_BACKEND_URL", &self.base)
             .env("HUB_ID", hub)
             .env("HUB_CREDENTIAL_FILE", root.join(hub))
@@ -637,7 +670,22 @@ async fn hub_rotation_fences_late_results_and_replays() {
         .bearer_auth("test-admin")
     };
     request(issue(1, "start_instance"), 202).await;
-    let claim = || lab.get(&format!("{base}/commands")).bearer_auth(&token);
+    let claim = || {
+        lab.post(&format!("{base}/commands:claim"), json!({}))
+            .bearer_auth(&token)
+    };
+    request(
+        lab.post(&format!("{base}/commands:claim"), json!({}))
+            .bearer_auth("test-admin"),
+        401,
+    )
+    .await;
+    request(
+        lab.post(&format!("{base}/commands:claim?limit=0"), json!({}))
+            .bearer_auth(&token),
+        422,
+    )
+    .await;
     let c = request(claim(), 200).await["commands"][0].clone();
     let cid = c["command_id"].as_str().unwrap();
     request(issue(2, "stop_instance"), 202).await;
@@ -702,7 +750,7 @@ async fn one_hub_per_server_even_with_different_ids_and_databases() {
     let _guard = HUB_PROCESS.lock().await;
     let root = lab.root.path();
     let client = |id: &str| {
-        let mut cmd = lab.command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"));
+        let mut cmd = lab.command(hub_binary());
         cmd.env("HUB_ID", id)
             .env("HUB_BACKEND_URL", &lab.base)
             .env("HUB_CREDENTIAL_FILE", root.join(id))
@@ -929,7 +977,7 @@ async fn machine_samples_health_freshness_and_command_fencing() {
 async fn enrollment_requires_separate_authority_and_protects_existing_hubs() {
     let lab = Lab::setup().await;
     let cookie = lab.login().await;
-    let route = "public/machine-enrollments";
+    let route = "public/machine/enrollments";
     let status = request(lab.get(route).header("cookie", &cookie), 200).await;
     assert_eq!(status["allowed"], false);
     request(
@@ -949,7 +997,7 @@ async fn enrollment_requires_separate_authority_and_protects_existing_hubs() {
     let revoke = |invite: &V| {
         lab.post(
             &format!(
-                "{route}/{}/revoke",
+                "{route}/{}:revoke",
                 invite["enrollment_id"].as_str().unwrap()
             ),
             json!({}),
@@ -1030,7 +1078,7 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
     .await;
     let code = invite["code"].as_str().unwrap();
     let hub = || {
-        let mut cmd = lab.command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"));
+        let mut cmd = lab.command(hub_binary());
         cmd.env("HUB_ID", "node-02")
             .env("HUB_BACKEND_URL", &lab.base);
         cmd

@@ -8,6 +8,8 @@
 | `orchestrator-hub-service` | `/opt/deploy/orchestrator-hub` | 本版本进程、凭证预检、Backend 接收心跳和清单、命令轮询成功 |
 | `orchestrator-web` | `/opt/deploy/static/orchestrator-web/current` | 独立静态站点，见[部署与运维](deployment.md) |
 
+源码已按 `backend/` 和 `hub/` 分开。两个安装包仍各自使用 `backend/bin/` 和 `backend/.env`，现有安装可直接按本文升级。
+
 ## 构建和验证
 
 从干净的已提交源码构建，构建机系统、CPU 和运行库需与部署机一致。两次构建的本地演练可在没有常驻 Hub 的非 root 测试机执行。安装 Rust、C 工具链、Node.js、npm、jq、tar、curl、openssl、PostgreSQL 命令行工具和服务端工具。
@@ -22,9 +24,29 @@ bash scripts/verify-release.sh "$before" "$after"
 
 演练使用本机 Unix 套接字上的临时 PostgreSQL 和回环端口，检查错误摘要拒绝、配置保留、版本、SQLite 文件、清单序号和凭证连续性。两个版本可以来自同一提交。正式发布由社区打包流程传入标签提交、源码提交和实际版本。请在目标系统上重新演练。
 
+### 构建约束
+
+社区发布器提供隔离的源码检出和空输出目录。`--ref` 指向发布提交，`--source-commit` 指向其源代码提交，`--version` 为不带 v 的三段版本。打包脚本只构建本机架构制品，不推送、打标签或部署。Web 使用 Node.js 22.12+，从指定提交单独导出源码并执行 npm install。本仓库未跟踪 npm 锁文件，依赖版本可能随 registry 变化。Rust 构建锁定根目录 Cargo.lock。
+
+安装前按受信来源校验清单和制品摘要。服务包只分发模板，`runtime/` 的凭证、SQLite、进程状态和日志均留在机器上。Backend 和 Hub 检查脚本依赖 Bash、jq 1.6+ 和 ps，Backend 另需 curl。升级前先确认依赖齐全。停止服务默认先等待 30 秒，超时后重新确认进程归属，再强制停止并等待 5 秒。可用 `STOP_TIMEOUT_SECONDS` 与 `FORCE_STOP_TIMEOUT_SECONDS` 调整。
+
+### 健康检查与自动化测试
+
+在安装目录执行下列只读检查。健康检查默认 readiness，支持 liveness、readiness、dependency、all。Backend 检查本版本进程、HTTP 和 PostgreSQL 迁移，Hub 检查当前 PID 及 90 秒内成功同步的记录。Hub 的同步记录是最近成功通信的证据，网络刚中断时可能仍在有效期内。使用 `--base-url` 检查指定 Backend 时跳过本机进程检查。
+
+```bash
+bash scripts/health-check.sh --level all --timeout 10 --retries 2 --interval 2 --format json
+bash scripts/test.sh --suite smoke --format json
+bash scripts/test.sh --suite smoke --format junit --output /tmp/orchestrator-smoke.xml
+```
+
+健康检查的超时按检查项计算，测试超时按套件计算。退出码 0 表示通过，1 表示断言或检查失败，2 表示参数或配置错误，3 表示环境或框架错误，4 表示超时。健康检查读取 HEALTH_BASE_URL、HEALTH_TIMEOUT、HEALTH_RETRIES、HEALTH_INTERVAL、HEALTH_FORMAT，命令行优先。测试报告可用 TEST_RUN_ID 和 ORCHESTRATOR_ENVIRONMENT 关联部署批次与环境。请为每次验收指定独立的报告输出文件。
+
+源码根目录无参数运行 `bash scripts/test.sh` 执行 Rust 单元及发布工具回归。`--suite integration` 需要独立的 ORCHESTRATOR_TEST_DATABASE_URL。源码 `--suite all` 包含这两组，报告按套件分组统计。安装包单独运行 smoke，检查就绪、版本、未登录访问边界或 Hub 预检与同步。用例标识见 `--help`。端到端业务流程由社区 Tester 执行，不在生产机创建测试业务数据。
+
 ## 首次安装
 
-在部署机用专用账号执行。准备仅可信账号可写的 `/opt/deploy`，确保运行用户可以创建版本目录和链接。通过受信渠道从构建结果 `backend/target/release/orchestrator-release` 分发校验过的原生工具。首次安装后也可以使用当前服务包内的 `backend/bin/orchestrator-release`。
+在部署机用专用账号执行。准备仅可信账号可写的 `/opt/deploy`，确保运行用户可以创建版本目录和链接。通过受信渠道从构建结果 `target/release/orchestrator-release` 分发校验过的原生工具。首次安装后也可以使用当前服务包内的 `backend/bin/orchestrator-release`。
 
 从 Warehouse 将审批对应的 manifest 和该模块归档下载到同一目录。和审批记录独立核对 manifest 的 SHA-256，禁止用刚下载的文件自行生成信任依据。示例中的版本和文件路径必须换成实际值。请在同一 shell 中完成所选模块的步骤。
 
@@ -103,4 +125,4 @@ read -r -p '审批记录中的 manifest SHA-256 ' approved_sha
 
 仅支持已用 Router 脚本安装、只有 `config.gateway.yaml` 且不需要数据库迁移的 Gateway。首次安装和 Router 集群继续走原流程。Hub 必须具有该模块的发布权限。将 Gateway 的共享令牌和至少一个上游 key 放入 0600 的私有 dotenv 文件。文件只接受 `ROUTER_GATEWAY_SHARED_TOKEN`、`ROUTER_GATEWAY_UPSTREAM_API_KEY`、`ROUTER_GATEWAY_OPENAI_API_KEY` 和 `ROUTER_GATEWAY_GEMINI_API_KEY`，不传到控制台。预先确认 Gateway 进程的托管方式，systemd 默认可能在停止 Hub 单元时同时终止其启动的子进程。
 
-按[运维清单模板](../../backend/operations.toml.template)配置 `services.gateway_release`，填入已审定的本地清单路径、清单摘要、私有配置路径和唯一目标版本。重启 Hub，在控制台核对当前与目标版本，点击部署。此入口只开放检查和指定版本发布，自动发现不会授权发布。工具执行 Gateway 自带的健康检查及冒烟，Hub 另行复核版本和可选本机探针。复核发生在切换之后，失败时需人工复查。控制台执行记录使用 `DEPLOY_ROLLED_BACK` 和 `DEPLOY_RECOVERY_FAILED` 区分恢复结果，主机保留 `.router.releases.jsonl`。
+按[运维清单模板](../../hub/operations.toml.template)配置 `services.gateway_release`，填入已审定的本地清单路径、清单摘要、私有配置路径和唯一目标版本。重启 Hub，在控制台核对当前与目标版本，点击部署。此入口只开放检查和指定版本发布，自动发现不会授权发布。工具执行 Gateway 自带的健康检查及冒烟，Hub 另行复核版本和可选本机探针。复核发生在切换之后，失败时需人工复查。控制台执行记录使用 `DEPLOY_ROLLED_BACK` 和 `DEPLOY_RECOVERY_FAILED` 区分恢复结果，主机保留 `.router.releases.jsonl`。

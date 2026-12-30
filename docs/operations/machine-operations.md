@@ -39,13 +39,14 @@ Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中�
 
 ## 2. 在 Linux 机器安装 Machine Hub
 
-推荐用[标准 Hub 服务包](service-release.md)安装并逐台升级。只需前台运行或使用系统单元时，也可以在与目标机操作系统、架构和运行库相符的干净源码检出中构建独立 Hub 包。构建机需要 Rust 和 C 工具链。
+推荐用[标准 Hub 服务包](service-release.md)安装并逐台升级。只需前台运行或使用系统单元时，也可以在与目标机操作系统、架构和运行库相符的干净源码检出中构建独立 Hub 包。构建机需要 Rust、C 工具链、Git、jq、tar 和 SHA-256 工具。服务包的检查脚本要求目标机预装 Bash 和 jq。
 
 ```bash
-scripts/package_machine_hub.sh /tmp/orchestrator-artifacts
+out=$(mktemp -d)
+scripts/package_machine_hub.sh --ref HEAD --source-commit HEAD --version 0.1.4 --output-dir "$out"
 ```
 
-包名包含构建目标和 Git 提交号。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator-hub`。包内包含 Hub 二进制、发布工具、运行与安装脚本、配置模板和服务模板。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
+独立包沿用社区命名 `orchestrator-hub-service-v<版本>-<短提交号>.tar.gz`，同目录生成仅含该单元的 `release-manifest.json`。版本号为本地演练示例。单目录参数形式仍适用于本地试构建，默认取 Cargo 包版本。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator-hub`。包内包含 Hub 二进制、发布工具、运行与安装脚本、配置模板和服务模板。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
 
 ### 2.1 从控制台首次接入
 

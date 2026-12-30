@@ -1,5 +1,5 @@
 use super::*;
-use std::io::{IsTerminal, Read};
+use std::io::{IsTerminal, Read, Write};
 
 impl Client {
     pub(super) async fn enroll(&self, hub: &str) -> A<()> {

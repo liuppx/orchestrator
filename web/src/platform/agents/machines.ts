@@ -118,7 +118,7 @@ export type PendingEnrollment = { enrollment_id: string; hub_id: string; expires
 export type Enrollment = PendingEnrollment & { code: string; backend_url: string }
 type Invitations = { allowed: boolean; backend_url: string | null; pending: PendingEnrollment[] }
 
-const enrollments = '/api/v1/public/machine-enrollments'
+const enrollments = '/api/v1/public/machine/enrollments'
 
 export function useEnrollments(wallet: string | null) {
   return useQuery({
@@ -136,5 +136,5 @@ export function issueEnrollment(id: string) {
 }
 
 export function revokeEnrollment(id: string) {
-  return api<{ revoked: true }>(enrollments + '/' + encodeURIComponent(id) + '/revoke', { method: 'POST', body: '{}' })
+  return api<{ revoked: true }>(enrollments + '/' + encodeURIComponent(id) + ':revoke', { method: 'POST', body: '{}' })
 }

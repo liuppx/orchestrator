@@ -15,12 +15,12 @@ for cmd in bash curl jq; do
 done
 
 binary="$ROOT_DIR/backend/bin/orchestrator"
-[[ -x "$binary" ]] || binary="$ROOT_DIR/backend/target/release/orchestrator"
+[[ -x "$binary" ]] || binary="$ROOT_DIR/target/release/orchestrator"
 if [[ -x "$binary" ]]; then
   echo "[ok] Orchestrator binary ready"
 elif command -v cargo >/dev/null; then
   echo "[info] $(cargo --version)"
-  echo "[next] (cd backend && cargo build --release --locked --bins)"
+  echo "[next] cargo build --workspace --release --locked --bins"
 else
   echo "[warn] Install the service package or Rust toolchain"
 fi

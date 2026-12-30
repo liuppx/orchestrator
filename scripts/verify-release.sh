@@ -9,7 +9,7 @@ if [[ -z "${ORCHESTRATOR_ISOLATED_TEST:-}" ]]; then
 fi
 old="$(cd -P "$1" && pwd)"
 new="$(cd -P "$2" && pwd)"
-release="$(cd -P "$(dirname "$0")/../backend/target/release" && pwd)/orchestrator-release"
+release="$(cd -P "$(dirname "$0")/../target/release" && pwd)/orchestrator-release"
 [[ -x "$release" ]]
 work="$(mktemp -d /tmp/orchestrator-check.XXXXXXXX)"
 export HOME="$work"
@@ -92,4 +92,31 @@ upgrade_package orchestrator-hub
 [[ "$(revision)" -gt "$first" ]]
 [[ "$(psql "$dsn" -XAtc "SELECT metadata_json->>'hub_version' FROM machine_hubs WHERE id='smoke'")" == "$(version "$new" orchestrator-hub)" ]]
 [[ "$(curl --disable -fsS --max-time 5 "$url/api/v1/public/version" | jq -er .version)" == "$(version "$new" orchestrator)" ]]
-echo "Backend and Hub upgrades passed"
+# Exercise the actual package entry points from outside the release directory.
+for dir in "$backend" "$hub"; do
+  bash "$dir/scripts/starter.sh" start
+  bash "$dir/scripts/starter.sh" restart
+  bash "$dir/scripts/health-check.sh" --level all --format json |
+    jq -e '.type=="health_check" and .status=="pass" and .summary.passed>0' >/dev/null
+  bash "$dir/scripts/test.sh" --suite smoke --format json |
+    jq -e '.type=="automated_test" and .status=="pass" and .summary.failed==0 and .summary.passed>0' >/dev/null
+  bash "$dir/scripts/test.sh" --suite smoke --format junit > "$work/report.xml"
+  grep -q 'failures="0"' "$work/report.xml"
+done
+expect_failure() {
+  local expected="$1" code=0
+  shift
+  "$@" >"$work/probe.json" 2>/dev/null || code=$?
+  [[ "$code" == "$expected" ]]
+  if [[ "$expected" == 1 ]]; then jq -e '.status=="fail" and .summary.failed>0' "$work/probe.json" >/dev/null; fi
+}
+expect_failure 2 bash "$hub/scripts/health-check.sh" --level unknown
+expect_failure 2 bash "$backend/scripts/test.sh" --suite smoke --case UNKNOWN
+bash "$hub/scripts/starter.sh" stop
+expect_failure 1 bash "$hub/scripts/health-check.sh" --level liveness --format json
+pg_ctl -D "$work/db" -m fast -w stop
+bash "$backend/scripts/health-check.sh" --level liveness
+expect_failure 1 bash "$backend/scripts/health-check.sh" --level dependency --format json
+bash "$backend/scripts/starter.sh" stop
+expect_failure 1 bash "$backend/scripts/health-check.sh" --level liveness --format json
+echo "Backend and Hub upgrades, lifecycle and dependency checks passed"

@@ -1,10 +1,11 @@
 use super::*;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::LazyLock;
 fn capabilities(rt: &str) -> Vec<&'static str> {
     let mut caps = vec!["inspect_instance", "start_instance", "stop_instance"];
-    if rt == hubs::OPS || rt == "simulated" {
+    if rt == protocol::OPS || rt == "simulated" {
         caps.push("restart_instance");
-        if rt == hubs::OPS {
+        if rt == protocol::OPS {
             caps.push("deploy_instance")
         }
     } else {
@@ -93,9 +94,7 @@ fn stop(row: &V) -> A<()> {
     }
     Ok(())
 }
-fn secret_name(key: &str, value: &str) -> String {
-    digest(format!("{key}:{}", digest(value)))
-}
+use state::{secret_name, store_secret};
 fn read_secret(root: &Path, key: &str, reference: &V) -> A<String> {
     let name = text(reference)
         .strip_prefix("local-secret://dingtalk-client-secret/")
@@ -112,11 +111,6 @@ fn read_secret(root: &Path, key: &str, reference: &V) -> A<String> {
         "secret does not match instance or version"
     );
     Ok(secret)
-}
-pub(crate) fn store_secret(root: &Path, key: &str, value: &str) -> A<String> {
-    let name = secret_name(key, value);
-    write_private(&root.join(&name), value.as_bytes())?;
-    Ok(format!("local-secret://dingtalk-client-secret/{name}"))
 }
 impl Client {
     fn local(&self, k: &str, name: &str) -> PathBuf {
@@ -152,7 +146,7 @@ impl Client {
         if path.exists() {
             private(&path)?
         }
-        let data = db::read(&path, json!({"instances":{}}))?;
+        let data = state::read(&path, json!({"instances":{}}))?;
         ensure!(data["instances"].is_object(), "invalid instance catalog");
         Ok(data)
     }
@@ -160,12 +154,18 @@ impl Client {
         let path = self.state("openclaw");
         ensure!(!path.exists(), "local catalog exists");
         let mut data = json!({"instances":{}});
+        // Only the one-time legacy import opens a PostgreSQL connection.
+        let url = self.a.get("HUB_DATABASE_URL", "");
+        ensure!(!url.is_empty(), "HUB_DATABASE_URL required for migration");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Wait::from_secs(5))
+            .connect_lazy(&url.replacen("postgresql+psycopg:", "postgresql:", 1))?;
         let items: Vec<V> = scalar(
             "SELECT to_jsonb(i) FROM agent_instances i
              WHERE runtime_type= 'openclaw' AND node_id=$1",
         )
         .bind(self.a.get("HUB_ID", ""))
-        .fetch_all(self.a.pg()?)
+        .fetch_all(&pool)
         .await?;
         let old = self.a.path(
             "HUB_SECRET_STORE_DIR",
@@ -199,7 +199,7 @@ impl Client {
             }
             data["instances"][key] = row;
         }
-        db::save(&path, &data)?;
+        state::save(&path, &data)?;
         println!(
             "copied {} OpenClaw records",
             data["instances"].as_object().unwrap().len()
@@ -216,7 +216,10 @@ impl Client {
     pub(super) async fn configure(&mut self, args: &Args) -> A<()> {
         for (enabled, rt) in [
             (args.simulate, "simulated"),
-            (self.ops.is_some() || self.discovery.is_some(), hubs::OPS),
+            (
+                self.ops.is_some() || self.discovery.is_some(),
+                protocol::OPS,
+            ),
             (args.openclaw, "openclaw"),
             (args.codex, "codex"),
             (args.claude_code, "claude-code"),
@@ -224,7 +227,7 @@ impl Client {
             if !enabled {
                 continue;
             }
-            if !matches!(rt, "simulated" | hubs::OPS) {
+            if !matches!(rt, "simulated" | protocol::OPS) {
                 self.registry(rt)?;
                 if rt != "openclaw" {
                     let mut cmd = clean(self.binary(rt));
@@ -233,10 +236,10 @@ impl Client {
                 }
             }
             let mut caps = capabilities(rt);
-            let version = if rt == hubs::OPS && self.discovery.is_some() {
+            let version = if rt == protocol::OPS && self.discovery.is_some() {
                 caps.extend(["adopt_service", "unmanage_service"]);
                 "1.2"
-            } else if rt == hubs::OPS {
+            } else if rt == protocol::OPS {
                 "1.1"
             } else {
                 "1.0"
@@ -315,7 +318,7 @@ impl Client {
             let model = p["model"]
                 .as_str()
                 .unwrap_or(self.a.get("HUB_DEFAULT_MODEL", "gpt-5.3-codex"));
-            catalog::model_allowed(&self.a, model)?;
+            protocol::model_allowed(&self.a, model)?;
             r["model"] = json!(model);
             let port = (self.a.num("HUB_INSTANCE_PORT_START", 18800).max(1)
                 ..=self.a.num("HUB_INSTANCE_PORT_END", 18999).min(65535))
@@ -340,9 +343,9 @@ impl Client {
             let template = if p["template"] == "ecommerce-toy"
                 || p["kind"] == "whatsapp" && p["template"] != "generic"
             {
-                include_str!("../../templates/ecommerce-toy.json")
+                include_str!("../templates/ecommerce-toy.json")
             } else {
-                include_str!("../../templates/generic.json")
+                include_str!("../templates/generic.json")
             };
             for (name, body) in serde_json::from_str::<HashMap<String, String>>(template)? {
                 write_private(&root.join("workspace").join(name), body.as_bytes())?
@@ -364,14 +367,14 @@ impl Client {
     }
     fn profile(&self, key: &str, row: &V) -> A<()> {
         let path = profile_dir(key)?.join("openclaw.json");
-        let mut cfg = db::read(&path, json!({}))?;
+        let mut cfg = state::read(&path, json!({}))?;
         let mut router = json!({
             "baseUrl": self.a.get("ROUTER_BASE_URL","https://test-router.yeying.pub/v1"),
             "auth": "api-key",
             "api": "openai-responses",
             "models": [{"id":row["model"],"name":row["model"]}]
         });
-        if let Some(k) = self.a.vars.get("ROUTER_API_KEY").filter(|k| !k.is_empty()) {
+        if let Some(k) = self.a.value("ROUTER_API_KEY").filter(|k| !k.is_empty()) {
             router["apiKey"] = json!(k)
         }
         cfg["models"]["providers"]["router"] = router;
@@ -397,7 +400,7 @@ impl Client {
             cfg["channels"][kind]["groups"] = json!({"*":{"requireMention":false}});
             cfg["messages"]["groupChat"]["mentionPatterns"] = json!([".*"])
         }
-        db::save(&path, &cfg)?;
+        state::save(&path, &cfg)?;
         Ok(())
     }
     fn spawn(&self, key: &str, r: &V, pair: bool) -> A<u32> {
@@ -474,7 +477,7 @@ impl Client {
             fs::create_dir_all(&home)?;
             cmd.env("CODEX_HOME", &home);
             if !key.is_empty() {
-                db::save(&home.join("auth.json"), &json!({"OPENAI_API_KEY":key}))?;
+                state::save(&home.join("auth.json"), &json!({"OPENAI_API_KEY":key}))?;
                 cmd.env("OPENAI_API_KEY", &key);
             } else if let Ok(value) = env::var("OPENAI_API_KEY") {
                 cmd.env("OPENAI_API_KEY", value);
@@ -581,7 +584,7 @@ impl Client {
                 } else if active(r).is_none() {
                     r["pid"] = json!(self.spawn(key, r, false)?);
                     r["desired_state"] = json!("running");
-                    db::save(&path, &data)?;
+                    state::save(&path, &data)?;
                     return Ok(success("starting"));
                 }
                 r["desired_state"] = json!(if start { "running" } else { "stopped" });
@@ -602,7 +605,7 @@ impl Client {
                     }
                 }
                 instances.as_object_mut().unwrap().remove(key);
-                db::save(&path, &data)?;
+                state::save(&path, &data)?;
                 return Ok(json!({
                     "phase": "succeeded",
                     "observed_state": "stopped",
@@ -633,7 +636,7 @@ impl Client {
                     "error"
                 });
                 r["last_run"] = v["result"].clone();
-                db::save(&path, &data)?;
+                state::save(&path, &data)?;
                 return Ok(v);
             }
             "cancel_run" => {
@@ -644,7 +647,7 @@ impl Client {
                 })
             }
             "update_instance_model" => {
-                catalog::model_allowed(&self.a, text(&p["model"]))?;
+                protocol::model_allowed(&self.a, text(&p["model"]))?;
                 r["model"] = p["model"].clone();
                 self.profile(key, r)?;
                 result = json!({"kind":"model_updated","model":r["model"]})
@@ -738,7 +741,7 @@ impl Client {
         r["updated_at"] = json!(Utc::now());
         let mut v = success(observed(r));
         v["result"] = result;
-        db::save(&path, &data)?;
+        state::save(&path, &data)?;
         Ok(v)
     }
 }

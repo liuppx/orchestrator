@@ -43,7 +43,7 @@ fn backend(a: &App) -> Option<String> {
     .then_some(base)
 }
 
-pub(crate) async fn console(r: &Request, p: &[&str], wallet: &str) -> Result<Response> {
+pub(crate) async fn console(r: &Request, revoke: Option<&str>, wallet: &str) -> Result<Response> {
     let a = &r.app;
     let owner = wallet.to_ascii_lowercase();
     if r.method == Method::GET {
@@ -73,7 +73,7 @@ pub(crate) async fn console(r: &Request, p: &[&str], wallet: &str) -> Result<Res
         "请从控制台发起接入操作",
     )?;
     let mut tx = a.pg()?.begin().await?;
-    if let ["machine-enrollments", invitation, "revoke"] = p {
+    if let Some(invitation) = revoke {
         let hub: String = scalar(
             "UPDATE machine_hub_enrollments SET revoked_at=now(),code_digest=NULL
            WHERE enrollment_id=$1 AND issued_by=$2 AND code_digest IS NOT NULL AND expires_at>now()

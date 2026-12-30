@@ -17,11 +17,11 @@ test -f backend/.env || install -m 0600 backend/.env.template backend/.env
 在构建机从仓库根目录执行源码构建检查：
 
 ```bash
-(cd backend && cargo build --release --bins --locked)
+cargo build --workspace --release --bins --locked
 (cd web && npm install && npm run build)
 ```
 
-构建机使用 Rust 稳定版、C 工具链、Node.js 22+ 和 npm。构建目标的操作系统、架构和运行库需与部署主机一致。服务包在 `backend/bin/` 提供原生可执行文件，源码构建产物在 `backend/target/release/`。Backend 与 Hub 分包部署，均无需安装 Cargo。以下命令在服务包根目录执行，源码构建时将 `backend/bin/` 换成 `backend/target/release/`。
+构建机使用 Rust 稳定版、C 工具链、Node.js 22+ 和 npm。构建目标的操作系统、架构和运行库需与部署主机一致。服务包在 `backend/bin/` 提供原生可执行文件，源码构建产物在 `target/release/`。Backend 与 Hub 分包部署，均无需安装 Cargo。以下命令在服务包根目录执行，源码构建时将 `backend/bin/` 换成 `target/release/`。
 
 升级前保留上一版服务包，备份 PostgreSQL、`backend/.env`、Hub 本机 SQLite、实例目录及本机密钥。先停旧进程再迁移。保留原 schema 版本记录、Hub ID、凭证和本机状态路径。若需回退，先停止新进程并核对数据库版本，恢复匹配的服务包和备份。
 

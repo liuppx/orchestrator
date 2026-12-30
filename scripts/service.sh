@@ -7,21 +7,21 @@ if [[ ! -x "$binary" && -x "$root/backend/bin/orchestrator-machine-hub" ]]; then
   hub=true
   binary="$root/backend/bin/orchestrator-machine-hub"
 elif [[ ! -x "$binary" ]]; then
-  binary="$root/backend/target/release/orchestrator"
+  binary="$root/target/release/orchestrator"
 fi
 
 service_paths() {
   local settings
   if $hub; then
-    runtime="$(cd "$root/backend" && "$binary" --service-paths)"
+    runtime="$(cd "$root/backend" && "$binary" --service-paths)" || return 2
     pidfile="$runtime/hub.pid"
     log="$runtime/logs/hub.out.log"
     expected="$binary"
   else
-    settings="$(cd "$root/backend" && "$binary" service-paths)"
+    settings="$(cd "$root/backend" && "$binary" service-paths)" || return 2
     runtime="$(printf '%s\n' "$settings" | sed -n '1p')"
     bind="$(printf '%s\n' "$settings" | sed -n '2p')"
-    [[ -n "$bind" ]]
+    [[ -n "$bind" ]] || return 2
     pidfile="$runtime/control-plane.pid"
     log="$runtime/logs/control-plane.out.log"
     expected="$binary serve"
@@ -39,7 +39,11 @@ service_status() {
   [[ -f "$pidfile" ]] && pid="$(cat "$pidfile")" && running "$pid" && owned "$pid"
 }
 release_check() {
-  if $hub; then "$binary" --check-release; else "$binary" check-release; fi
+  command -v jq >/dev/null || { echo "jq is required for health and smoke checks" >&2; return 3; }
+  if $hub; then "$binary" --check-release; else
+    command -v curl >/dev/null || { echo "curl is required" >&2; return 3; }
+    "$binary" check-release
+  fi
 }
 backend_url() {
   case "$bind" in

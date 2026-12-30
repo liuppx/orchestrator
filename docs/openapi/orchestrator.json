@@ -2,7 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Orchestrator",
-    "version": "0.1.0"
+    "version": "0.1.0",
+    "description": "Every HTTP response carries X-Request-Id. Public requests use the console session except login and service probes. Internal routes require a scoped credential on a trusted network. Apply rate limits at ingress."
   },
   "paths": {
     "/api/v1/internal/runtime-nodes/{node_id}/heartbeat": {
@@ -20,22 +21,6 @@
             "schema": {
               "type": "string",
               "title": "Node Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -67,12 +52,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/runtime-nodes": {
@@ -82,24 +75,6 @@
         ],
         "summary": "Internal Runtime Nodes",
         "operationId": "internal_runtime_nodes_api_v1_internal_runtime_nodes_get",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -118,12 +93,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hubs/{hub_id}/credentials": {
@@ -141,22 +124,6 @@
             "schema": {
               "type": "string",
               "title": "Hub Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -188,12 +155,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       },
       "get": {
         "tags": [
@@ -209,22 +184,6 @@
             "schema": {
               "type": "string",
               "title": "Hub Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -246,12 +205,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hubs/{hub_id}/credentials/{credential_id}/revoke": {
@@ -279,22 +246,6 @@
               "type": "string",
               "title": "Credential Id"
             }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
           }
         ],
         "responses": {
@@ -315,12 +266,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hubs/{hub_id}/heartbeat": {
@@ -338,22 +297,6 @@
             "schema": {
               "type": "string",
               "title": "Hub Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -385,12 +328,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hubs/{hub_id}/inventory": {
@@ -408,22 +359,6 @@
             "schema": {
               "type": "string",
               "title": "Hub Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -455,12 +390,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hubs/{hub_id}/commands": {
@@ -478,22 +421,6 @@
             "schema": {
               "type": "string",
               "title": "Hub Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -525,12 +452,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       },
       "get": {
         "tags": [
@@ -559,22 +494,6 @@
               "default": 10,
               "title": "Limit"
             }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
           }
         ],
         "responses": {
@@ -593,12 +512,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Compatibility route. Use POST /api/v1/internal/hubs/{hub}/commands:claim.",
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hubs/{hub_id}/commands/{command_id}": {
@@ -627,22 +556,6 @@
               "format": "uuid",
               "title": "Command Id"
             }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
           }
         ],
         "responses": {
@@ -663,12 +576,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hubs/{hub_id}/commands/{command_id}/lease": {
@@ -696,22 +617,6 @@
               "type": "string",
               "format": "uuid",
               "title": "Command Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -741,12 +646,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hubs/{hub_id}/events": {
@@ -764,22 +677,6 @@
             "schema": {
               "type": "string",
               "title": "Hub Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -811,12 +708,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/installed": {
@@ -827,38 +732,6 @@
         "summary": "Internal Installed",
         "operationId": "internal_installed_api_v1_internal_installed_get",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
-            }
-          },
           {
             "name": "x-yeying-instance",
             "in": "header",
@@ -894,12 +767,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/tasks/{task_id}": {
@@ -917,38 +801,6 @@
             "schema": {
               "type": "string",
               "title": "Task Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
             }
           },
           {
@@ -986,12 +838,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/runtime/instances": {
@@ -1003,22 +866,6 @@
         "description": "Create a catalog instance on a Hub for the lifecycle worker.\n\nIdempotent on instance_id: a retried task finds the existing instance and does\nnot issue a second create command.",
         "operationId": "internal_create_runtime_instance_api_v1_internal_runtime_instances_post",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
           {
             "name": "x-worker-id",
             "in": "header",
@@ -1054,12 +901,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/runtime/instances/{instance_id}/delete": {
@@ -1077,22 +932,6 @@
             "schema": {
               "type": "string",
               "title": "Instance Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           },
           {
@@ -1130,12 +969,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/tasks/claim": {
@@ -1146,22 +993,6 @@
         "summary": "Internal Claim Tasks",
         "operationId": "internal_claim_tasks_api_v1_internal_tasks_claim_post",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
           {
             "name": "x-worker-id",
             "in": "header",
@@ -1197,12 +1028,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/tasks/{task_id}/heartbeat": {
@@ -1220,22 +1059,6 @@
             "schema": {
               "type": "string",
               "title": "Task Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           },
           {
@@ -1289,12 +1112,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/tasks/{task_id}/release": {
@@ -1312,22 +1143,6 @@
             "schema": {
               "type": "string",
               "title": "Task Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           },
           {
@@ -1381,12 +1196,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/tasks/{task_id}/result": {
@@ -1404,22 +1227,6 @@
             "schema": {
               "type": "string",
               "title": "Task Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           },
           {
@@ -1473,12 +1280,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/v1/internal/install": {
@@ -1489,38 +1304,6 @@
         "summary": "Internal Install",
         "operationId": "internal_install_api_v1_internal_install_post",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
-            }
-          },
           {
             "name": "x-yeying-instance",
             "in": "header",
@@ -1556,12 +1339,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/upgrade": {
@@ -1572,38 +1366,6 @@
         "summary": "Internal Upgrade",
         "operationId": "internal_upgrade_api_v1_internal_upgrade_post",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
-            }
-          },
           {
             "name": "x-yeying-instance",
             "in": "header",
@@ -1639,12 +1401,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/uninstall": {
@@ -1655,38 +1428,6 @@
         "summary": "Internal Uninstall",
         "operationId": "internal_uninstall_api_v1_internal_uninstall_post",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
-            }
-          },
           {
             "name": "x-yeying-instance",
             "in": "header",
@@ -1722,12 +1463,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/hooks/{action}": {
@@ -1745,38 +1497,6 @@
             "schema": {
               "type": "string",
               "title": "Action"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
             }
           },
           {
@@ -1814,12 +1534,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/project/agents": {
@@ -1830,38 +1561,6 @@
         "summary": "Internal Project Agents",
         "operationId": "internal_project_agents_api_v1_internal_project_agents_get",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
-            }
-          },
           {
             "name": "x-yeying-instance",
             "in": "header",
@@ -1897,12 +1596,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/project/agents/install": {
@@ -1913,38 +1623,6 @@
         "summary": "Internal Project Agents Install",
         "operationId": "internal_project_agents_install_api_v1_internal_project_agents_install_post",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
-            }
-          },
           {
             "name": "x-yeying-instance",
             "in": "header",
@@ -1980,12 +1658,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/project/agents/upgrade": {
@@ -1996,38 +1685,6 @@
         "summary": "Internal Project Agents Upgrade",
         "operationId": "internal_project_agents_upgrade_api_v1_internal_project_agents_upgrade_post",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
-            }
-          },
           {
             "name": "x-yeying-instance",
             "in": "header",
@@ -2063,12 +1720,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/project/agents/uninstall": {
@@ -2079,38 +1747,6 @@
         "summary": "Internal Project Agents Uninstall",
         "operationId": "internal_project_agents_uninstall_api_v1_internal_project_agents_uninstall_post",
         "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
-            }
-          },
           {
             "name": "x-yeying-instance",
             "in": "header",
@@ -2146,12 +1782,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/internal/project/hooks/{action}": {
@@ -2169,38 +1816,6 @@
             "schema": {
               "type": "string",
               "title": "Action"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
             }
           },
           {
@@ -2238,12 +1853,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "ProjectToken": []
+          }
+        ]
       }
     },
     "/api/v1/public/health": {
@@ -2263,8 +1889,12 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/ready": {
@@ -2286,8 +1916,12 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/version": {
@@ -2307,8 +1941,12 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/runtime/providers": {
@@ -2328,8 +1966,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/runtime/instances": {
@@ -2349,8 +1995,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -2384,12 +2038,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/runtime/hubs": {
@@ -2409,8 +2071,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/machines": {
@@ -2434,8 +2104,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/machines/{hub_id}/activity": {
@@ -2476,12 +2154,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/machines/{hub_id}/commands": {
@@ -2528,15 +2214,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
           },
           "409": {
-            "description": "Offline Hub, stale observation, changed target or conflicting operation"
+            "description": "Offline Hub, stale observation, changed target or conflicting operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/runtime/instances/{instance_id}/actions/{action}": {
@@ -2582,12 +2283,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/runtime/instances/{instance_id}/runs": {
@@ -2636,12 +2345,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/auth/me": {
@@ -2661,8 +2378,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/auth/wallet/challenge": {
@@ -2698,12 +2423,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/auth/wallet/verify": {
@@ -2739,12 +2468,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/auth/logout": {
@@ -2768,8 +2501,12 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/auth/identity/login/session": {
@@ -2807,12 +2544,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/auth/identity/login/verify": {
@@ -2850,12 +2591,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/auth/passport/sessions": {
@@ -2877,8 +2622,12 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/auth/passport/sessions/{session_id}": {
@@ -2917,12 +2666,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       },
       "delete": {
         "tags": [
@@ -2961,12 +2714,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/auth/passport/callback": {
@@ -3010,12 +2767,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/public/agents": {
@@ -3035,8 +2796,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/types": {
@@ -3056,8 +2825,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/router/models": {
@@ -3077,8 +2854,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/instances": {
@@ -3098,8 +2883,16 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -3133,12 +2926,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/instances/{instance_id}": {
@@ -3175,12 +2976,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       },
       "delete": {
         "tags": [
@@ -3217,12 +3026,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/instances/{instance_id}/model": {
@@ -3269,12 +3086,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/instances/{instance_id}/logs": {
@@ -3323,12 +3148,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/runtime/instances/{instance_id}/logs": {
@@ -3377,12 +3210,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/instances/{instance_id}/diagnose": {
@@ -3429,12 +3270,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/runtime/instances/{instance_id}/diagnose": {
@@ -3481,12 +3330,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/instances/{instance_id}/start": {
@@ -3523,12 +3380,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/instances/{instance_id}/stop": {
@@ -3565,12 +3430,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agent/instances/{instance_id}/pair-whatsapp": {
@@ -3607,12 +3480,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agents/{agent_key}/summary": {
@@ -3649,12 +3530,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agents/{agent_key}/config": {
@@ -3691,12 +3580,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       },
       "put": {
         "tags": [
@@ -3741,12 +3638,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agents/{agent_key}/actions/run-once": {
@@ -3783,12 +3688,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agents/{agent_key}/actions/start": {
@@ -3825,12 +3738,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agents/{agent_key}/actions/stop": {
@@ -3867,12 +3788,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agents/{agent_key}/actions/diagnose": {
@@ -3909,12 +3838,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agents/{agent_key}/actions/init-config": {
@@ -3951,12 +3888,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/agents/{agent_key}/actions/unlock-order": {
@@ -4003,12 +3948,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/machines/{hub_id}/resources": {
@@ -4049,15 +4002,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
           },
           "404": {
-            "description": "Machine unavailable or not authorized"
+            "description": "Machine unavailable or not authorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/machine-enrollments": {
@@ -4079,18 +4047,56 @@
             }
           },
           "401": {
-            "description": "Invalid session or enrollment code"
+            "description": "Invalid session or enrollment code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Insufficient permission"
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Machine or enrollment conflict"
+            "description": "Machine or enrollment conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "422": {
-            "description": "Invalid request"
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Compatibility route. Use GET /api/v1/public/machine/enrollments.",
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -4110,16 +4116,47 @@
             }
           },
           "401": {
-            "description": "Invalid session or enrollment code"
+            "description": "Invalid session or enrollment code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Insufficient permission"
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Machine or enrollment conflict"
+            "description": "Machine or enrollment conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "422": {
-            "description": "Invalid request"
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "requestBody": {
@@ -4131,7 +4168,14 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Compatibility route. Use POST /api/v1/public/machine/enrollments.",
+        "security": [
+          {
+            "Session": []
+          }
+        ]
       }
     },
     "/api/v1/public/machine-enrollments/{enrollment_id}/revoke": {
@@ -4153,16 +4197,47 @@
             }
           },
           "401": {
-            "description": "Invalid session or enrollment code"
+            "description": "Invalid session or enrollment code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Insufficient permission"
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Machine or enrollment conflict"
+            "description": "Machine or enrollment conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "422": {
-            "description": "Invalid request"
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "requestBody": {
@@ -4183,6 +4258,13 @@
             "schema": {
               "type": "string"
             }
+          }
+        ],
+        "deprecated": true,
+        "description": "Compatibility route. Use POST /api/v1/public/machine/enrollments/{id}:revoke.",
+        "security": [
+          {
+            "Session": []
           }
         ]
       }
@@ -4206,16 +4288,47 @@
             }
           },
           "401": {
-            "description": "Invalid session or enrollment code"
+            "description": "Invalid session or enrollment code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Insufficient permission"
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Machine or enrollment conflict"
+            "description": "Machine or enrollment conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           },
           "422": {
-            "description": "Invalid request"
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "requestBody": {
@@ -4236,15 +4349,319 @@
             "schema": {
               "type": "string"
             }
+          }
+        ],
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/internal/hubs/{hub}/commands:claim": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Lease pending commands to the authenticated Hub",
+        "operationId": "claimHubCommands",
+        "parameters": [
+          {
+            "name": "hub",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
           },
           {
-            "name": "Authorization",
-            "in": "header",
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubCommandPollResponseV1"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired Hub credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "description": "Claims up to limit commands with a 60 second lease. Do not retry on ambiguous delivery.",
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/public/machine/enrollments": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "List pending enrollments",
+        "operationId": "listMachineEnrollmentsAction",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineEnrollmentList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session or enrollment code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Machine or enrollment conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Create a one-time enrollment",
+        "operationId": "issueMachineEnrollment",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineEnrollmentIssued"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session or enrollment code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Machine or enrollment conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineEnrollmentRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/public/machine/enrollments/{id}:revoke": {
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Revoke a pending enrollment",
+        "operationId": "revokeMachineEnrollmentAction",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineEnrollmentRevoked"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session or enrollment code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Machine or enrollment conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyEnrollmentRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
             "required": true,
             "schema": {
               "type": "string"
-            },
-            "description": "Bearer followed by the single-use enrollment code."
+            }
+          }
+        ],
+        "security": [
+          {
+            "Session": []
           }
         ]
       }
@@ -9612,6 +10029,66 @@
         "additionalProperties": false,
         "properties": {},
         "required": []
+      },
+      "ApiError": {
+        "type": "object",
+        "required": [
+          "code",
+          "error_code",
+          "message",
+          "detail",
+          "request_id"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 1,
+            "description": "Legacy v1 error marker"
+          },
+          "error_code": {
+            "type": "string",
+            "description": "Stable classification for clients"
+          },
+          "message": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "Session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "hub_session"
+      },
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Scoped service, admin, machine or one-time enrollment credential as required by the operation."
+      },
+      "ProjectToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "token"
+      }
+    },
+    "responses": {
+      "ApiError": {
+        "description": "HTTP error with a stable error_code and correlation ID",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
       }
     }
   }

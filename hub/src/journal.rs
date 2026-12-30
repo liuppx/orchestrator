@@ -29,7 +29,7 @@ pub(super) async fn open(path: &Path, hub: &str) -> A<(JournalLock, Conn)> {
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
         .synchronous(sqlx::sqlite::SqliteSynchronous::Full);
     let mut db = Conn::connect_with(&opts).await?;
-    sqlx::raw_sql(include_str!("../../sql/hub_client.sql"))
+    sqlx::raw_sql(include_str!("../sql/hub_client.sql"))
         .execute(&mut db)
         .await?;
     let old = meta(&mut db, "hub_id").await?;
@@ -67,7 +67,7 @@ async fn enqueue(db: &mut Conn, mut event: V) -> A<()> {
     event["sequence"] = json!(seq);
     event["event_id"] = json!(id());
     event["occurred_at"] = json!(Utc::now());
-    catalog::schema(
+    protocol::schema(
         if event["type"] == "command" {
             "HubCommandEventV1"
         } else {
