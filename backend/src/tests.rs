@@ -182,6 +182,8 @@ async fn public_endpoints_and_authorization() {
         "agents",
         "agent/types",
         "auth/me",
+        "machine-enrollments",
+        "machine/enrollments",
     ] {
         call(&api, "GET", &format!("public/{path}"), json!({}), "", 401).await;
     }
@@ -356,4 +358,64 @@ fn http_and_machine_contracts_are_consistent() {
         }
     }
     assert!(!VALIDATORS.is_empty())
+}
+
+#[tokio::test]
+async fn api_errors_have_stable_codes_and_matching_request_ids() {
+    let api = router(app(Path::new("")));
+    for (method, path, status, code) in [
+        ("GET", "public/auth/me", 401, "UNAUTHORIZED"),
+        ("GET", "public/notfound", 404, "NOT_FOUND"),
+        (
+            "POST",
+            "public/machine/enrollments/abc:unknown",
+            404,
+            "NOT_FOUND",
+        ),
+        ("POST", "public/ready", 405, "METHOD_NOT_ALLOWED"),
+        (
+            "POST",
+            "public/machine/enrollments",
+            422,
+            "INVALID_ARGUMENT",
+        ),
+        (
+            "POST",
+            "public/machine/enrollments/abc:revoke",
+            401,
+            "UNAUTHORIZED",
+        ),
+    ] {
+        let (headers, body) = call(&api, method, path, json!({}), "", status).await;
+        assert_eq!(body["code"], 1);
+        assert_eq!(body["error_code"], code);
+        assert_eq!(headers["x-request-id"], text(&body["request_id"]));
+        assert!(Uuid::parse_str(text(&body["request_id"])).is_ok());
+        assert_eq!(body["detail"], body["message"]);
+        assert_eq!(headers["cache-control"], "no-store");
+    }
+}
+
+#[test]
+fn openapi_documents_access_and_error_contracts() {
+    for (path, entry) in API["paths"].as_object().unwrap() {
+        let internal = path.starts_with("/api/v1/internal/");
+        assert!(
+            internal || path.starts_with("/api/v1/public/") || path.starts_with("/api/v1/admin/")
+        );
+        for op in entry.as_object().unwrap().values() {
+            assert!(op["security"].is_array(), "{path}");
+            if internal {
+                assert!(!list(&op["security"]).is_empty(), "{path}");
+            }
+            assert_eq!(
+                op["responses"]["default"]["$ref"],
+                "#/components/responses/ApiError"
+            );
+        }
+    }
+    assert_eq!(
+        API["paths"]["/api/v1/internal/hubs/{hub_id}/commands"]["get"]["deprecated"],
+        true
+    );
 }

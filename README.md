@@ -6,7 +6,7 @@
 
 以下命令启动控制台。需要联调机器时，另见 [Hub 本地开发](hub/README.md#本地开发)。
 
-准备 Rust 稳定版（已用 1.97.1 验证）和 C 编译工具链、Node.js 22+、npm 和 PostgreSQL。在仓库根目录初始化配置和前端依赖。
+准备 Rust 稳定版（已用 1.97.1 验证）和 C 编译工具链、Node.js 22.12+、npm 和 PostgreSQL。在仓库根目录初始化配置和前端依赖。
 
 ```bash
 test -f backend/.env || cp backend/.env.template backend/.env

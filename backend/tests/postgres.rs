@@ -670,7 +670,22 @@ async fn hub_rotation_fences_late_results_and_replays() {
         .bearer_auth("test-admin")
     };
     request(issue(1, "start_instance"), 202).await;
-    let claim = || lab.get(&format!("{base}/commands")).bearer_auth(&token);
+    let claim = || {
+        lab.post(&format!("{base}/commands:claim"), json!({}))
+            .bearer_auth(&token)
+    };
+    request(
+        lab.post(&format!("{base}/commands:claim"), json!({}))
+            .bearer_auth("test-admin"),
+        401,
+    )
+    .await;
+    request(
+        lab.post(&format!("{base}/commands:claim?limit=0"), json!({}))
+            .bearer_auth(&token),
+        422,
+    )
+    .await;
     let c = request(claim(), 200).await["commands"][0].clone();
     let cid = c["command_id"].as_str().unwrap();
     request(issue(2, "stop_instance"), 202).await;
@@ -962,7 +977,7 @@ async fn machine_samples_health_freshness_and_command_fencing() {
 async fn enrollment_requires_separate_authority_and_protects_existing_hubs() {
     let lab = Lab::setup().await;
     let cookie = lab.login().await;
-    let route = "public/machine-enrollments";
+    let route = "public/machine/enrollments";
     let status = request(lab.get(route).header("cookie", &cookie), 200).await;
     assert_eq!(status["allowed"], false);
     request(
@@ -982,7 +997,7 @@ async fn enrollment_requires_separate_authority_and_protects_existing_hubs() {
     let revoke = |invite: &V| {
         lab.post(
             &format!(
-                "{route}/{}/revoke",
+                "{route}/{}:revoke",
                 invite["enrollment_id"].as_str().unwrap()
             ),
             json!({}),

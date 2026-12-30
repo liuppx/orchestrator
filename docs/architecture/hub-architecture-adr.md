@@ -76,7 +76,7 @@ Backend 负责“谁可以让哪台机器上的哪个服务或实例做什么”
 | POST | `/hubs/{hub_id}/credentials/{credential_id}/revoke` | 管理员 `HUB_ADMIN_TOKEN` | 撤销凭证；最多允许三个并行有效凭证用于轮换 |
 | POST | `/hubs/{hub_id}/heartbeat` | Hub 自身 Bearer 凭证 | 更新机器/Adapter 元数据并返回轮询间隔 |
 | PUT | `/hubs/{hub_id}/inventory` | Hub 自身 Bearer 凭证 | 按单调 revision 写入完整 Runtime inventory；相同 revision 只接受相同内容 |
-| GET | `/hubs/{hub_id}/commands?limit=10` | Hub 自身 Bearer 凭证 | 领取带 60 秒 lease 的命令，attempt 单调递增；同一实例串行领取；过期 lease 可被新 attempt 回收 |
+| POST | `/hubs/{hub}/commands:claim?limit=10` | Hub 自身 Bearer 凭证 | 领取带 60 秒 lease 的命令，attempt 单调递增；同一实例串行领取；过期 lease 可被新 attempt 回收 |
 | POST | `/hubs/{hub_id}/commands/{command_id}/lease` | Hub 自身 Bearer 凭证 | 按 command ID 与 attempt 续租；已过期、被回收或 attempt 不匹配时返回 409 |
 | POST | `/hubs/{hub_id}/events` | Hub 自身 Bearer 凭证 | 按连续 sequence 批量写入事件；相同事件重放返回已确认 cursor；有效 lease 内的运行进度续租 |
 | POST | `/hubs/{hub_id}/commands` | 管理员 `HUB_ADMIN_TOKEN` | 受控调试/运维入口；仅允许已上报能力且在最新 inventory 中存在的实例，支持每 Hub 幂等键，最长 24 小时；状态操作 revision 必须递增 |

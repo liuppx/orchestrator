@@ -31,7 +31,7 @@ package_common_init() {
         shift 2
         ;;
       -h|--help)
-        printf 'Usage: scripts/package.sh --ref TAG_COMMIT --source-commit MAIN_COMMIT --version MAJOR.MINOR.PATCH --output-dir DIR\n'
+        printf 'Usage: %s --ref TAG_COMMIT --source-commit MAIN_COMMIT --version MAJOR.MINOR.PATCH --output-dir DIR\n' "$0"
         exit 0
         ;;
       *) package_fail "unsupported argument: $1" ;;
@@ -46,9 +46,9 @@ package_common_init() {
   elif command -v shasum >/dev/null 2>&1; then PACKAGE_SHA_COMMAND=shasum
   else package_fail 'sha256sum or shasum is required'
   fi
-  PACKAGE_COMMIT="$(git -C "$PACKAGE_ROOT_DIR" rev-parse --verify "${PACKAGE_REF}^{commit}")" || package_fail "ref is not a commit: $PACKAGE_REF"
+  PACKAGE_COMMIT="$(git -C "$PACKAGE_ROOT_DIR" rev-parse --verify --end-of-options "${PACKAGE_REF}^{commit}")" || package_fail "ref is not a commit: $PACKAGE_REF"
   [[ "$(git -C "$PACKAGE_ROOT_DIR" rev-parse HEAD)" == "$PACKAGE_COMMIT" ]] || package_fail 'source checkout does not match --ref'
-  PACKAGE_SOURCE_COMMIT="$(git -C "$PACKAGE_ROOT_DIR" rev-parse --verify "${PACKAGE_SOURCE_COMMIT}^{commit}")" || package_fail "source commit is not a commit: $PACKAGE_SOURCE_COMMIT"
+  PACKAGE_SOURCE_COMMIT="$(git -C "$PACKAGE_ROOT_DIR" rev-parse --verify --end-of-options "${PACKAGE_SOURCE_COMMIT}^{commit}")" || package_fail "source commit is not a commit: $PACKAGE_SOURCE_COMMIT"
   git -C "$PACKAGE_ROOT_DIR" merge-base --is-ancestor "$PACKAGE_SOURCE_COMMIT" "$PACKAGE_COMMIT" || package_fail '--source-commit must be an ancestor of --ref'
   [[ -z "$(git -C "$PACKAGE_ROOT_DIR" status --porcelain --untracked-files=all)" ]] || package_fail 'source checkout must be clean'
   PACKAGE_SHORT_COMMIT="${PACKAGE_SOURCE_COMMIT:0:7}"
@@ -96,12 +96,19 @@ package_finish_artifact() {
   local artifact_json checksum
   [[ "$type" == service || "$type" == static || "$type" == desktop ]] || package_fail "invalid artifact type: $type"
   [[ -d "$PACKAGE_DIR" ]] || package_fail "package directory is missing: $PACKAGE_DIR"
-  find "$PACKAGE_DIR" -type d -name __pycache__ -prune -exec rm -rf {} +
-  find "$PACKAGE_DIR" -type f -name '*.pyc' -delete
+  if [[ -n "$(find "$PACKAGE_DIR" \( \
+       -type l -o -name runtime -o -name node_modules -o -name .git -o -name .venv \
+       -o -name __pycache__ -o -name '*.pyc' -o -name '*.log' -o -name '*.sqlite*' \
+       -o -name '*.db' -o -name '*.env' -o \( -name '.env.*' ! -name '*.template' \) \
+       -o -name '*.key' -o -name '*.pem' \) -print -quit)" ]]; then
+    package_fail "$PACKAGE_UNIT contains a symlink, local configuration, key, state or build cache"
+  fi
   if [[ "$type" == service ]]; then
-    for path in scripts/starter.sh scripts/health-check.sh scripts/test.sh; do
-      [[ -f "$PACKAGE_DIR/$path" ]] || package_fail "$PACKAGE_UNIT is missing $path"
+    for path in scripts/starter.sh scripts/health-check.sh scripts/test.sh scripts/upgrade.sh; do
+      [[ -f "$PACKAGE_DIR/$path" && -x "$PACKAGE_DIR/$path" ]] || package_fail "$PACKAGE_UNIT is missing $path"
     done
+  elif [[ "$type" == static ]]; then
+    [[ -s "$PACKAGE_DIR$PACKAGE_HEALTH_PATH" ]] || package_fail 'missing static health entry'
   fi
   tar -czf "$PACKAGE_STAGE/$PACKAGE_NAME" -C "$PACKAGE_STAGE" "$PACKAGE_ROOT_NAME"
   if [[ "$PACKAGE_SHA_COMMAND" == sha256sum ]]; then checksum="$(sha256sum "$PACKAGE_STAGE/$PACKAGE_NAME" | awk '{print $1}')"

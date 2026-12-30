@@ -24,6 +24,26 @@ bash scripts/verify-release.sh "$before" "$after"
 
 演练使用本机 Unix 套接字上的临时 PostgreSQL 和回环端口，检查错误摘要拒绝、配置保留、版本、SQLite 文件、清单序号和凭证连续性。两个版本可以来自同一提交。正式发布由社区打包流程传入标签提交、源码提交和实际版本。请在目标系统上重新演练。
 
+### 构建约束
+
+社区发布器提供隔离的源码检出和空输出目录。`--ref` 指向发布提交，`--source-commit` 指向其源代码提交，`--version` 为不带 v 的三段版本。打包脚本只构建本机架构制品，不推送、打标签或部署。Web 使用 Node.js 22.12+，从指定提交单独导出源码并执行 npm install。本仓库未跟踪 npm 锁文件，依赖版本可能随 registry 变化。Rust 构建锁定根目录 Cargo.lock。
+
+安装前按受信来源校验清单和制品摘要。服务包只分发模板，`runtime/` 的凭证、SQLite、进程状态和日志均留在机器上。Backend 和 Hub 检查脚本依赖 Bash、jq 1.6+ 和 ps，Backend 另需 curl。升级前先确认依赖齐全。停止服务默认先等待 30 秒，超时后重新确认进程归属，再强制停止并等待 5 秒。可用 `STOP_TIMEOUT_SECONDS` 与 `FORCE_STOP_TIMEOUT_SECONDS` 调整。
+
+### 健康检查与自动化测试
+
+在安装目录执行下列只读检查。健康检查默认 readiness，支持 liveness、readiness、dependency、all。Backend 检查本版本进程、HTTP 和 PostgreSQL 迁移，Hub 检查当前 PID 及 90 秒内成功同步的记录。Hub 的同步记录是最近成功通信的证据，网络刚中断时可能仍在有效期内。使用 `--base-url` 检查指定 Backend 时跳过本机进程检查。
+
+```bash
+bash scripts/health-check.sh --level all --timeout 10 --retries 2 --interval 2 --format json
+bash scripts/test.sh --suite smoke --format json
+bash scripts/test.sh --suite smoke --format junit --output /tmp/orchestrator-smoke.xml
+```
+
+健康检查的超时按检查项计算，测试超时按套件计算。退出码 0 表示通过，1 表示断言或检查失败，2 表示参数或配置错误，3 表示环境或框架错误，4 表示超时。健康检查读取 HEALTH_BASE_URL、HEALTH_TIMEOUT、HEALTH_RETRIES、HEALTH_INTERVAL、HEALTH_FORMAT，命令行优先。测试报告可用 TEST_RUN_ID 和 ORCHESTRATOR_ENVIRONMENT 关联部署批次与环境。请为每次验收指定独立的报告输出文件。
+
+源码根目录无参数运行 `bash scripts/test.sh` 执行 Rust 单元及发布工具回归。`--suite integration` 需要独立的 ORCHESTRATOR_TEST_DATABASE_URL。源码 `--suite all` 包含这两组，报告按套件分组统计。安装包单独运行 smoke，检查就绪、版本、未登录访问边界或 Hub 预检与同步。用例标识见 `--help`。端到端业务流程由社区 Tester 执行，不在生产机创建测试业务数据。
+
 ## 首次安装
 
 在部署机用专用账号执行。准备仅可信账号可写的 `/opt/deploy`，确保运行用户可以创建版本目录和链接。通过受信渠道从构建结果 `target/release/orchestrator-release` 分发校验过的原生工具。首次安装后也可以使用当前服务包内的 `backend/bin/orchestrator-release`。

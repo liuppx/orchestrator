@@ -1,30 +1,21 @@
 #!/usr/bin/env bash
-# Build a host-native, Hub-only bundle from a clean checkout.
+# Optional Hub-only build. Use the same manifest and lifecycle as package.sh.
 set -euo pipefail
-if [[ $# != 1 || -z "$1" ]]; then
-  echo "Usage: scripts/package_machine_hub.sh OUTPUT_DIRECTORY" >&2
-  exit 2
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$script_dir/package-common.sh"
+source "$script_dir/package-service.sh"
+if [[ $# == 1 && "$1" != -* ]]; then
+  # Preserve the local one-directory invocation. Releases supply all four arguments.
+  version="$(cargo metadata --no-deps --format-version 1 --locked --manifest-path "$PACKAGE_ROOT_DIR/Cargo.toml" |
+    jq -er '.packages[] | select(.name == "orchestrator-machine-hub") | .version')"
+  set -- --ref HEAD --source-commit HEAD --version "$version" --output-dir "$1"
 fi
-mkdir -p "$1"
-output="$(cd "$1" && pwd -P)"
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
-commit="$(git rev-parse --verify HEAD)"
-if [[ -n "$(git status --porcelain -- Cargo.toml Cargo.lock backend/.env.template hub crates tools/release scripts deploy docs/protocols)" ]]; then
-  echo "Use a clean checkout to package Machine Hub." >&2
-  exit 1
-fi
-target="$(rustc -vV | awk '/^host:/ {print $2}')"
-[[ "$target" =~ ^[a-zA-Z0-9_.-]+$ ]]
-name="orchestrator-machine-hub-$target-${commit:0:12}"
-stage="$(mktemp -d "$output/.hub.XXXXXXXX")"
-trap 'rm -rf "$stage"' EXIT
-root="$stage/$name"
-source scripts/package-service.sh
-export ORCHESTRATOR_HUB_VERSION="${commit:0:12}"
-cargo build --locked --release --target "$target" -p orchestrator-machine-hub -p orchestrator-release \
-  --target-dir target --bins
-package_service hub "$root" "$commit" "target/$target/release"
-COPYFILE_DISABLE=1 tar -czf "$stage/$name.tar.gz" -C "$stage" "$name"
-# Publish atomically without overwriting a previously distributed package.
-ln "$stage/$name.tar.gz" "$output/$name.tar.gz"
-echo "$output/$name.tar.gz"
+package_common_init orchestrator "$@"
+cd "$PACKAGE_ROOT_DIR"
+export COPYFILE_DISABLE=1
+package_make_root orchestrator-hub-service
+export ORCHESTRATOR_HUB_VERSION="v$PACKAGE_UNIT_VERSION-$PACKAGE_SHORT_COMMIT"
+cargo build --locked --release --bins -p orchestrator-machine-hub -p orchestrator-release --target-dir target
+package_service hub "$PACKAGE_DIR" "$PACKAGE_COMMIT" target/release
+package_finish_artifact service orchestrator-hub
+package_finish

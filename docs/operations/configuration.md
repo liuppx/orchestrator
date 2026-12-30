@@ -40,7 +40,6 @@ Machine Hub 客户端日常使用 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL
 | [`agents/openclaw/coder/config/coder-bot.env.template`](../../agents/openclaw/coder/config/coder-bot.env.template) | Coder Bot 独立服务配置；按 Coder README 复制为 `config/coder-bot.env` |
 | [`agents/custom/trader/config/trader.env.template`](../../agents/custom/trader/config/trader.env.template) | Trader 的运行参数和行情数据源凭证；复制为 `config/trader.env` |
 | [`agents/custom/trader/config/strategies.yaml.template`](../../agents/custom/trader/config/strategies.yaml.template) | Trader 策略样例；初始化为 `config/strategies.yaml`，默认保持 `dry_run: true` |
-| [`ops/army/army.env.template`](../../ops/army/army.env.template) | Army 运维 worker 配置；启动脚本复制为忽略的 `ops/army/army.env` |
 
 `agents/custom/messenger/config/messenger.env.template` 当前是未来 Messenger 独立运行时的配置约定，现有 Orchestrator 和 Messenger 代码不会读取它；不要将它当作服务启动配置。
 

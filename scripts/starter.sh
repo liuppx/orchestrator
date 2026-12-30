@@ -2,6 +2,12 @@
 set -euo pipefail
 umask 077
 source "$(dirname "${BASH_SOURCE[0]}")/service.sh"
+[[ $# -le 1 ]] || { echo "Expected at most one action" >&2; exit 2; }
+stop_timeout="${STOP_TIMEOUT_SECONDS:-30}"
+force_timeout="${FORCE_STOP_TIMEOUT_SECONDS:-5}"
+for seconds in "$stop_timeout" "$force_timeout"; do
+  [[ "$seconds" =~ ^(0|[1-9][0-9]{0,4})$ ]] || { echo "Invalid stop timeout" >&2; exit 2; }
+done
 cd "$root/backend"
 service_paths
 
@@ -31,22 +37,33 @@ start_service() {
   mv "$pidfile.$$" "$pidfile"
   echo "Started pid=$pid log=$log"
 }
+wait_for_exit() {
+  local pid=$1 seconds=$2 i
+  for ((i=0; i<seconds; i++)); do
+    running "$pid" || return 0
+    sleep 1
+  done
+  ! running "$pid"
+}
 stop_service() {
-  local pid i
+  local pid
   [[ -f "$pidfile" ]] || return 0
   pid="$(cat "$pidfile")"
   if running "$pid"; then
     owned "$pid" || { echo "Refusing to stop an unrelated process" >&2; return 1; }
     kill -TERM "$pid"
-    for ((i=0; i<15; i++)); do
-      running "$pid" || break
-      sleep 1
-    done
-    if running "$pid"; then
-      echo "Graceful stop timed out, keeping PID file" >&2
-      return 1
+    if ! wait_for_exit "$pid" "$stop_timeout"; then
+      # Revalidate the executable and PID file immediately before escalation.
+      [[ "$(cat "$pidfile")" == "$pid" ]] && owned "$pid" || {
+        echo "Process identity changed, keeping PID file" >&2; return 1;
+      }
+      kill -KILL "$pid"
+      wait_for_exit "$pid" "$force_timeout" || {
+        echo "Forced stop unconfirmed, keeping PID file" >&2; return 1;
+      }
     fi
   fi
+  [[ "$(cat "$pidfile")" == "$pid" ]] || return 1
   rm -f "$pidfile"
   echo "Stopped"
 }

@@ -24,4 +24,4 @@
 
 ## 辅助目录和本机数据
 
-`data/` 与 `examples/` 保存示例数据，`ops/` 保存辅助运维流程，`docs/archive/` 保留历史资料。Rust 默认输出到根目录 `target/`，显式传入 `--target-dir` 时以命令为准。Web 输出到 `web/dist/`。运行数据、构建结果和真实凭证不提交 Git，保留策略见[运行时数据规划](../architecture/data-structure.md)。
+`data/` 与 `examples/` 保存示例数据，`docs/archive/` 保留历史资料。Rust 默认输出到根目录 `target/`，显式传入 `--target-dir` 时以命令为准。Web 输出到 `web/dist/`。源码模式默认在 `runtime/` 下按需创建控制面状态、机器凭证、SQLite 和实例目录。该目录由 Git 忽略，禁止整目录当作缓存清理。生产配置使用发布目录外的持久化路径。运行数据、构建结果和真实凭证不提交 Git，保留策略见[运行时数据规划](../architecture/data-structure.md)。

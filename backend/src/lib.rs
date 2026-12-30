@@ -32,6 +32,7 @@ use uuid::Uuid;
 mod auth;
 mod catalog;
 pub mod db;
+mod http_response;
 mod hubs;
 mod tasks;
 pub mod workers;
@@ -65,15 +66,6 @@ impl From<sqlx::Error> for Error {
                 err(503, "database unavailable or schema not migrated")
             }
         }
-    }
-}
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
-        (
-            StatusCode::from_u16(self.0).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            Json(json!({"detail":self.1,"message":self.1,"code":1})),
-        )
-            .into_response()
     }
 }
 fn response(v: V) -> Response {
@@ -264,6 +256,10 @@ static VALIDATORS: LazyLock<HashMap<String, jsonschema::Validator>> = LazyLock::
 fn request_schema(o: &V) -> Option<&str> {
     o["requestBody"]["content"]["application/json"]["schema"]["$ref"].as_str()
 }
+// matchit cannot combine a parameter and a suffix in a single segment.
+// Route the segment, then require the exact action before dispatch.
+const REVOKE_ROUTE: &str = "/api/v1/public/machine/enrollments/{id}";
+const REVOKE_CONTRACT: &str = "/api/v1/public/machine/enrollments/{id}:revoke";
 pub fn router(app: App) -> Router {
     let mut router = Router::new().route("/openapi.json", get(|| async { Json(&*API) }));
     for (path, entry) in API["paths"].as_object().unwrap() {
@@ -279,9 +275,18 @@ pub fn router(app: App) -> Router {
                 methods.clone(),
             );
         }
-        router = router.route(path, methods);
+        router = router.route(
+            if path == REVOKE_CONTRACT {
+                REVOKE_ROUTE
+            } else {
+                path
+            },
+            methods,
+        );
     }
-    router.with_state(app)
+    router
+        .layer(axum::middleware::from_fn(http_response::normalize))
+        .with_state(app)
 }
 async fn dispatch(
     State(app): State<App>,
@@ -292,7 +297,24 @@ async fn dispatch(
     Query(query): Query<HashMap<String, String>>,
     bytes: Bytes,
 ) -> Result<Response> {
-    let path = matched.as_str().replace("/public/robot", "/public/agent");
+    // Axum routes HEAD to GET. Never execute a stateful legacy GET on HEAD.
+    let method = if method == Method::HEAD {
+        let path = matched.as_str();
+        check(
+            !path.ends_with("/commands") && !path.contains("/auth/passport/"),
+            405,
+            "HEAD not supported",
+        )?;
+        Method::GET
+    } else {
+        method
+    };
+    let path = if matched.as_str() == REVOKE_ROUTE {
+        check(uri.path().ends_with(":revoke"), 404, "unknown action")?;
+        REVOKE_CONTRACT.to_owned()
+    } else {
+        matched.as_str().replace("/public/robot", "/public/agent")
+    };
     let contract = &API["paths"][&path][method.as_str().to_lowercase()];
     let body = if bytes.is_empty() {
         json!({})
@@ -317,7 +339,7 @@ async fn dispatch(
     let path = uri.path().replace("/public/robot", "/public/agent");
     let parts: Vec<_> = path.split('/').skip(3).collect();
     let a = &req.app;
-    let mut resp = match parts.as_slice() {
+    let resp = match parts.as_slice() {
         ["public", "health"] => response(json!({"ok":true,"service":"orchestrator"})),
         ["public", "ready"] => response(db::ready(a).await?),
         ["public", "version"] => response(
@@ -328,7 +350,24 @@ async fn dispatch(
             let session = auth::session(&req)?;
             let wallet = text(&session["wallet_id"]);
             match p {
-                ["machine-enrollments", ..] => hubs::enrollment::console(&req, p, wallet).await?,
+                ["machine", "enrollments"] | ["machine-enrollments"] => {
+                    hubs::enrollment::console(&req, None, wallet).await?
+                }
+                ["machine", "enrollments", action] => {
+                    hubs::enrollment::console(
+                        &req,
+                        Some(
+                            action
+                                .strip_suffix(":revoke")
+                                .ok_or_else(|| err(404, "unknown action"))?,
+                        ),
+                        wallet,
+                    )
+                    .await?
+                }
+                ["machine-enrollments", invite, "revoke"] => {
+                    hubs::enrollment::console(&req, Some(invite), wallet).await?
+                }
                 ["machines", ..] => hubs::machines(&req, p, wallet).await?,
                 ["runtime", ..] | ["agent", "instances", ..] => {
                     catalog::handle(&req, p, wallet).await?
@@ -345,8 +384,6 @@ async fn dispatch(
         ["internal", p @ ..] => tasks::handle(&req, p).await?,
         _ => return Err(err(404, "not found")),
     };
-    resp.headers_mut()
-        .insert("cache-control", "no-store".parse().unwrap());
     Ok(resp)
 }
 #[cfg(test)]

@@ -34,4 +34,6 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# The cross-process tests also inspect the Hub's SQLite journal.
+sqlx = { workspace = true, features = ["sqlite"] }
 tower = { version = "0.5", features = ["util"] }

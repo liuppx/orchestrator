@@ -341,7 +341,7 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             );
             v
         }
-        ["commands"] => {
+        ["commands:claim"] | ["commands"] => {
             q("UPDATE machine_hub_commands
                  SET status=CASE WHEN runtime_type='yeying-operations' AND status='running'
                        THEN 'unknown' ELSE 'expired' END, lease_expires_at=NULL, updated_at=now()

@@ -30,7 +30,7 @@
 
 Web 调用 Backend API，不直连 Hub。机器操作按登录钱包和机器授权校验。
 
-- `GET /api/v1/public/machine-enrollments` 查询接入权限和待接入记录。同路径 POST 为指定新机器 ID 签发一次性接入码。`POST /api/v1/public/machine-enrollments/{enrollment_id}/revoke` 撤销本人签发的未用码。
+- `GET /api/v1/public/machine/enrollments` 查询接入权限和待接入记录。同路径 POST 为指定新机器 ID 签发一次性接入码。`POST /api/v1/public/machine/enrollments/{id}:revoke` 撤销本人签发的未用码。
 - Hub 通过 `POST /api/v1/internal/hubs/{hub_id}/enroll` 兑换独立机器凭证。只在首次安装过程中使用，具体流程见[机器接入手册](../operations/machine-operations.md)。
 - `GET /api/v1/public/machines` 返回最近心跳、资源采样、清单和服务观测状态。CPU、内存、根分区的缺失值表示未知。
 - `GET /api/v1/public/machines/{hub_id}/resources` 返回最近一小时的分钟采样。执行历史见同级 `activity`。
