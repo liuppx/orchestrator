@@ -14,9 +14,7 @@
 - Hub 重启会立即重新上报新清单。清单变更会改变 Runtime Instance ID。计划暂停状态和 Hub 的 SQLite、<state.sqlite3>.schedules/ 目录一起持久化。
 - 操作审计和结果会保存到 Backend PostgreSQL。任务只回传状态和退出码，不上传日志。
 
-deploy_instance 只调用本机 manifest 中配置的一个固定发布脚本和目标版本。发布脚本须自行核验制品来源、完整性、目标单元、退出码、活动版本和健康状态，并按需提供回退。Orchestrator 的发布确认页面显示 manifest 中固定的版本。
-
-**不要把现有 deployer/operator/upgrade/upgrade.sh 直接登记为某个服务的 deploy_script。** 该脚本读取 upgrade-modules.conf，正常模式会遍历整份清单，而且首次部署会要求人工确认。当前没有按 Orchestrator 请求限定单模块和版本的接口。先继续通过原运维流程升级，或为目标模块准备经过验证的独立发布入口，再开放“部署”能力。--download-only 只下载制品，不部署服务。Orchestrator 不会把它伪装成单服务部署。
+`deploy_instance` 仅允许本机显式清单中固定的目标版本。Router Gateway 可使用内置单服务发布工具，其余服务由本机批准的 `deploy_script` 负责制品核验和回退。不要把批量升级入口注册为单服务发布脚本。
 
 ## 1. 部署 Backend 和配置机器授权
 
@@ -41,13 +39,13 @@ Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中�
 
 ## 2. 在 Linux 机器安装 Machine Hub
 
-在与目标机操作系统、架构和运行库相符的干净源码检出中构建独立 Hub 包。构建机需要 Rust 和 C 工具链。
+推荐用[标准 Hub 服务包](service-release.md)安装并逐台升级。只需前台运行或使用系统单元时，也可以在与目标机操作系统、架构和运行库相符的干净源码检出中构建独立 Hub 包。构建机需要 Rust 和 C 工具链。
 
 ```bash
 scripts/package_machine_hub.sh /tmp/orchestrator-artifacts
 ```
 
-包名包含构建目标和 Git 提交号。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator`。包内只有 Hub 二进制、启动脚本、首次安装脚本、配置模板和服务模板。也可从已有完整服务包运行同一个启动脚本。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
+包名包含构建目标和 Git 提交号。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator-hub`。包内包含 Hub 二进制、发布工具、运行与安装脚本、配置模板和服务模板。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
 
 ### 2.1 从控制台首次接入
 
@@ -117,7 +115,7 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 将凭证文件所有者设为服务账号。以该账号在安装目录预检。
 
-    cd /opt/deploy/orchestrator
+    cd /opt/deploy/orchestrator-hub
     sudo -u orchestrator -H scripts/run_machine_hub.sh --check
 
 预检只检查本机配置、凭证文件和适配器，不访问 Backend，不创建 SQLite，也不占用常驻进程锁。预检成功不表示凭证已在中心生效。确认本机到 Backend 使用 HTTPS，防火墙只需允许 Hub 出站访问 Backend HTTPS。
@@ -175,7 +173,7 @@ HUB_DISCOVERY_RULES='[{"id":"router","unit":"yeying-router-localhost.service","s
     sudo install -d -m 0755 /etc/orchestrator
 
     sudo install -o orchestrator -g orchestrator -m 0600 \
-      /opt/deploy/orchestrator/backend/operations.toml.template \
+      /opt/deploy/orchestrator-hub/backend/operations.toml.template \
       /etc/orchestrator/operations.toml
 
 编辑 /etc/orchestrator/operations.toml，使用正在运行的服务目录和实际版本目录：
@@ -228,10 +226,10 @@ Orchestrator 里新建的任务计划默认为暂停，必须由授权人员点�
 
 ## 5. 常驻运行与值班
 
-已按 2.1 安装的机器使用 `systemctl --user restart orchestrator-machine-hub.service` 重新加载 Hub 配置。手动安装的 Linux 服务器可直接使用包内的[系统级服务单元](../../deploy/systemd/system/orchestrator-machine-hub.service)。示例使用 `/opt/deploy/orchestrator` 和 `orchestrator` 账号。自定义安装位置、账号或 CLI 搜索路径时，先调整单元。若已启用用户级服务，请先停用旧单元。每台服务器仅启用一种常驻方式。
+已按 2.1 安装的机器使用 `systemctl --user restart orchestrator-machine-hub.service` 重新加载 Hub 配置。手动安装的 Linux 服务器可直接使用包内的[系统级服务单元](../../deploy/systemd/system/orchestrator-machine-hub.service)。示例使用 `/opt/deploy/orchestrator-hub` 和 `orchestrator` 账号。自定义安装位置、账号或 CLI 搜索路径时，先调整单元。若已启用用户级服务，请先停用旧单元。每台服务器仅启用一种常驻方式。
 
 ```bash
-cd /opt/deploy/orchestrator
+cd /opt/deploy/orchestrator-hub
 sudo install -m 0644 deploy/systemd/system/orchestrator-machine-hub.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now orchestrator-machine-hub.service
@@ -253,7 +251,9 @@ Hub 从安装目录的 `backend/.env` 读取 HUB_ID、Backend URL 和凭证路�
 
 ## 6. 发布和回退
 
-普通服务的启停与健康检查可以先通过控制台试点。固定版本发布需要一个仅针对该服务的 manifest deploy_script，以及同一个服务版本目录里可核验的 deploy_version。发布脚本应：
+Router Gateway 试点使用[指定版本发布和回退](service-release.md#router-gateway-试点)。把已审批的包和清单放到本机，启用 `gateway_release`。此模式的目标版本、摘要、凭证路径与本地服务绑定。更换目标后需重启 Hub 并重新确认。
+
+普通服务的启停与健康检查可以先通过控制台试点。自定义脚本方式的固定版本发布需要一个仅针对该服务的 manifest deploy_script，以及同一个服务版本目录里可核验的 deploy_version。发布脚本应：
 
 1. 只允许 manifest 里的固定版本或受严格校验的一个版本参数
 2. 校验包名、仓库来源、摘要或签名

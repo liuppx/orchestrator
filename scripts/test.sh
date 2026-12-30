@@ -2,7 +2,8 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-base_url="${HEALTH_BASE_URL:-http://${HUB_BIND_ADDR:-127.0.0.1:3900}}"
+source "$script_dir/service.sh"
+base_url="${HEALTH_BASE_URL:-}"
 timeout="${HEALTH_TIMEOUT:-5}"
 suite=""
 
@@ -41,6 +42,15 @@ done
 
 [[ "$suite" == smoke ]] || { printf 'Only --suite smoke is supported.\n' >&2; exit 2; }
 [[ "$timeout" =~ ^[0-9]+([.][0-9]+)?$ ]] || { printf 'Invalid timeout: %s\n' "$timeout" >&2; exit 2; }
+if $hub; then
+  [[ -z "$base_url" ]] || { echo "Hub does not expose HTTP" >&2; exit 2; }
+  "$root/scripts/run_machine_hub.sh" --check
+  exec bash "$script_dir/health-check.sh" --level all --timeout "$timeout"
+fi
+if [[ -z "$base_url" ]]; then
+  service_paths
+  base_url="$(backend_url)"
+fi
 command -v curl >/dev/null 2>&1 || { printf 'curl is required\n' >&2; exit 3; }
 command -v grep >/dev/null 2>&1 || { printf 'grep is required\n' >&2; exit 3; }
 

@@ -4,9 +4,11 @@ set +x
 set -euo pipefail
 umask 077
 fail() { printf '%s\n' "$*" >&2; exit 1; }
+configure=false
+if [[ ${1:-} == --configure-only ]]; then configure=true; shift; fi
 foreground=false
-if [[ ${1:-} == --foreground ]]; then foreground=true; shift; fi
-[[ $# == 2 ]] || fail "Usage: scripts/install_machine_hub.sh [--foreground] BACKEND_ORIGIN HUB_ID"
+if ! $configure && [[ ${1:-} == --foreground ]]; then foreground=true; shift; fi
+[[ $# == 2 ]] || fail "Usage: scripts/install_machine_hub.sh [--foreground|--configure-only] BACKEND_ORIGIN HUB_ID"
 [[ $EUID -ne 0 ]] || fail "Run as the dedicated Hub user, without sudo."
 origin=$1
 hub=$2
@@ -19,7 +21,7 @@ cd -P "$(dirname "${BASH_SOURCE[0]}")/.."
 state="$HOME/.local/state/orchestrator"
 unit=orchestrator-machine-hub.service
 destination="$HOME/.config/systemd/user/$unit"
-if ! $foreground; then
+if ! $foreground && ! $configure; then
   [[ $(uname -s) == Linux && $PWD =~ ^/[a-zA-Z0-9./_-]+$ ]] || fail "Use a stable Linux install path or --foreground"
   [[ ! -e $destination && ! -L $destination ]] || fail "A user unit already exists"
   systemctl --user show-environment >/dev/null || fail "A systemd user session is required"
@@ -50,6 +52,7 @@ ln "$draft" backend/.env
 unlink "$draft"
 trap - EXIT
 run_hub --check
+if $configure; then exit 0; fi
 if $foreground; then
   exec env -i PATH="$PATH" HOME="$HOME" USER="$(id -un)" "$PWD/scripts/run_machine_hub.sh"
 fi

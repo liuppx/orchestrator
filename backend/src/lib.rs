@@ -122,6 +122,55 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(tmp, path)
 }
 
+fn check_storage(vars: &HashMap<String, String>, root: &Path, hub: bool) -> anyhow::Result<()> {
+    let get = |k: &str| vars.get(k).map(String::as_str).unwrap_or("");
+    if !hub {
+        anyhow::ensure!(
+            !get("HUB_DATABASE_URL").is_empty(),
+            "HUB_DATABASE_URL is required"
+        );
+        let secret = get("HUB_SESSION_SECRET").trim();
+        anyhow::ensure!(
+            !secret.is_empty() && secret != "change-me-control-plane-session-secret",
+            "set a stable HUB_SESSION_SECRET"
+        );
+    }
+    anyhow::ensure!(
+        get("HUB_REPO_ROOT").is_empty(),
+        "unset HUB_REPO_ROOT for versioned packages"
+    );
+    for key in [
+        "HUB_RUNTIME_DIR",
+        "HUB_INSTANCES_ROOT",
+        "HUB_CLIENT_STATE_DB",
+        "HUB_CREDENTIAL_FILE",
+        "HUB_OPERATIONS_FILE",
+        "HUB_OPENCLAW_STATE_FILE",
+        "HUB_OPENCLAW_INSTANCES_ROOT",
+        "HUB_OPENCLAW_SECRET_STORE_DIR",
+        "HUB_SECRET_STORE_DIR",
+        "HUB_APPLICATIONS_DIR",
+        "HUB_APPLICATION_CONFIG_DIR",
+    ] {
+        let value = get(key);
+        if value.is_empty() && !matches!(key, "HUB_RUNTIME_DIR" | "HUB_INSTANCES_ROOT") {
+            continue;
+        }
+        let path = Path::new(value);
+        let parent = path.ancestors().find(|p| p.exists()).unwrap_or(path);
+        anyhow::ensure!(
+            path.is_absolute()
+                && !value.contains(['\n', '\r'])
+                && !path
+                    .components()
+                    .any(|p| p == std::path::Component::ParentDir)
+                && !parent.canonicalize()?.starts_with(root),
+            "{key} must be an absolute path outside the release"
+        );
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct App {
     vars: Arc<HashMap<String, String>>,
@@ -131,6 +180,14 @@ pub struct App {
 }
 impl App {
     pub fn load() -> anyhow::Result<Self> {
+        Self::load_config(None)
+    }
+    /// Production scripts use the same dotenv parser as the running process.
+    /// Validate persistence before stopping the old release or starting a new one.
+    pub fn check_release(hub: bool) -> anyhow::Result<Self> {
+        Self::load_config(Some(hub))
+    }
+    fn load_config(release: Option<bool>) -> anyhow::Result<Self> {
         let cwd = env::current_dir()?;
         let root = if cwd.join("backend").is_dir() {
             cwd
@@ -150,6 +207,10 @@ impl App {
                 .iter()
                 .any(|p| k.starts_with(p))
         }));
+        if let Some(hub) = release {
+            anyhow::ensure!(path.is_file(), "backend/.env is required");
+            check_storage(&vars, &root, hub)?;
+        }
         Self::new(vars, root)
     }
     pub fn new(mut vars: HashMap<String, String>, root: PathBuf) -> anyhow::Result<Self> {
@@ -403,7 +464,7 @@ async fn dispatch(
         ["public", "health"] => response(json!({"ok":true,"service":"orchestrator"})),
         ["public", "ready"] => response(db::ready(a).await?),
         ["public", "version"] => response(
-            json!({"name":"orchestrator","version":env!("CARGO_PKG_VERSION"),"runtime":"rust"}),
+            json!({"name":"orchestrator","version":option_env!("ORCHESTRATOR_BACKEND_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")),"runtime":"rust"}),
         ),
         ["public", "auth", p @ ..] => auth::handle(&req, p).await?,
         ["public", p @ ..] => {

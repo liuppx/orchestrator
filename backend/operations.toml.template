@@ -18,6 +18,22 @@
 # deploy_script = "/opt/operations/release-router.sh"
 # deploy_version = "v1.2.4-abcdef0"
 #
+# Router Gateway 专用发布入口。替换上方整个 services 示例，不能同时配置 deploy_script。
+# 只用于已安装的 Gateway。清单、包和凭证由本机管理员提前准备，摘要从审批记录取得。
+# [[services]]
+# id = "router"
+# name = "Router Gateway"
+# directory = "/opt/deploy/router"
+# port = 18765
+# health_path = "/readyz"
+# actions = []
+# health_check = true
+# deploy_version = "v1.2.4-abcdef0"
+# [services.gateway_release]
+# manifest = "/opt/packages/router/v1.2.4/release-manifest.json"
+# manifest_sha256 = "替换为审批记录中的64位小写十六进制摘要"
+# gateway_env = "/etc/router/gateway.env"    # 0600，仅含共享令牌与上游 API key
+#
 # [[tasks]]
 # id = "host-check"
 # name = "主机巡检"

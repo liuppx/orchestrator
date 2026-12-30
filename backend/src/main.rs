@@ -1,6 +1,10 @@
 use orchestrator::{App, db, router, shutdown};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("check-release") {
+        App::check_release(false)?;
+        return Ok(());
+    }
     let app = App::load()?;
     match std::env::args().nth(1).as_deref() {
         Some("service-paths") => {
@@ -14,7 +18,7 @@ async fn main() -> anyhow::Result<()> {
         Some("check-router") => app.check_router().await,
         Some("migrate") => db::migrate(&app).await,
         Some("--help" | "-h") => {
-            println!("orchestrator [serve|migrate|check-router]");
+            println!("orchestrator [serve|migrate|check-router|check-release|service-paths]");
             Ok(())
         }
         None | Some("serve") => {
