@@ -55,7 +55,7 @@ Backend 负责“谁可以让哪台机器上的哪个服务或实例做什么”
 
 首版采用 Hub 主动发起的 HTTPS 请求和短轮询/长轮询，不要求 Hub 暴露入站端口，不把 WebSocket、gRPC、Kubernetes 或 SSH 作为上线前提。协议使用版本化 JSON API。[Hub v1 契约](../protocols/hub-v1.schema.json)约束机器消息，[HTTP 契约](../openapi/orchestrator.json)约束请求。Rust 服务和客户端编译时嵌入契约，`backend/src/catalog.rs` 与 `backend/src/hubs.rs` 检查跨字段约束。修改协议时同步更新两份契约，并在 `backend/` 执行 `cargo test --locked`。
 
-客户端入口位于 `backend/src/machine.rs`，适配器和本地持久化位于 `backend/src/machine/`。每轮同步上报心跳、补发未确认的事件并上报清单，再领取一条命令。SQLite 事务保存命令状态和待发送事件。执行前先持久化 running，执行中断且无法确认副作用时回报 unknown，避免重复发布或配对。非回环地址必须使用 HTTPS。
+客户端入口位于 [hub/src/main.rs](../../hub/src/main.rs)，适配器和本地持久化位于 [hub/src/](../../hub/src/)。中心接入接口位于 [backend/src/hubs.rs](../../backend/src/hubs.rs)，两端共用[协议校验](../../crates/shared/src/protocol.rs)。每轮同步上报心跳、补发未确认的事件并上报清单，再领取一条命令。SQLite 事务保存命令状态和待发送事件。执行前先持久化 running，执行中断且无法确认副作用时回报 unknown，避免重复发布或配对。非回环地址必须使用 HTTPS。
 
 工作台通过 Backend 校验所有权和机器权限。Machine Hub 在本机执行固定操作，将配置和密钥保存到受限目录。DingTalk 和模型 API 密钥使用每台机器独立的 Fernet 密钥加密后写入命令，客户端解密后使用。日常运行无需直接访问控制面数据库。
 

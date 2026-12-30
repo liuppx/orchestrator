@@ -216,6 +216,8 @@ ops/reports/
 # Runtime state, per-instance data, credentials, and logs are never source files.
 runtime/
 backend/operations.toml
+hub/operations.toml
+/hub/*.sqlite3*
 *.sqlite3.schedules/
 ops/army/army.env
 

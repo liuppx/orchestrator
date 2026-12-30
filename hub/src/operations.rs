@@ -1,5 +1,5 @@
 use super::*;
-use hubs::OPS;
+use protocol::OPS;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -239,7 +239,7 @@ impl Operations {
                 Entry::Task(t) => {
                     ensure!(approved(&t.script), "invalid task script");
                     if let Some(x) = &t.schedule {
-                        catalog::schedule(&json!(x))?
+                        protocol::schedule(&json!(x))?
                     }
                     (&t.id, &t.name, t.timeout_seconds, serde_json::to_vec(t)?)
                 }
@@ -386,7 +386,7 @@ impl Operations {
         }
         if let Some(revision) = c["target_revision"].as_str() {
             self.probe(std::slice::from_mut(&mut current)).await?;
-            if hubs::target_revision(&current) != revision {
+            if protocol::target_revision(&current) != revision {
                 return Ok(
                     json!({"phase":"rejected","error_code":"STALE_TARGET","observed_state":"unknown"}),
                 );
@@ -541,7 +541,7 @@ mod tests {
         let mut items = ops.items();
         assert_eq!(items[0]["observed_state"], "running");
         let command = json!({"target_instance_id":items[0]["instance_id"],"operation":"restart_instance",
-            "target_revision":hubs::target_revision(&items[0])});
+            "target_revision":protocol::target_revision(&items[0])});
         ops.probe(&mut items).await.unwrap();
         assert_eq!(items[0]["observed_state"], "degraded");
         assert!(!items[0].to_string().contains("redirect"));

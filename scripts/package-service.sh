@@ -12,7 +12,7 @@ package_service() {
         orchestrator-init-db orchestrator-import-runtime-json)
       ;;
     hub)
-      files+=(backend/operations.toml.template scripts/run_machine_hub.sh scripts/install_machine_hub.sh
+      files+=(scripts/run_machine_hub.sh scripts/install_machine_hub.sh
         deploy/systemd/orchestrator-machine-hub.service deploy/systemd/system/orchestrator-machine-hub.service
         deploy/launchd/com.yeying.orchestrator.machine-hub.plist)
       bins+=(orchestrator-machine-hub)
@@ -21,6 +21,10 @@ package_service() {
   esac
   mkdir -p "$root/backend/bin"
   git archive "$commit" "${files[@]}" | tar -xf - -C "$root"
+  # The installed package layout remains stable across source reorganizations.
+  if [[ "$role" == hub ]]; then
+    git show "$commit:hub/operations.toml.template" > "$root/backend/operations.toml.template"
+  fi
   for name in "${bins[@]}"; do install -m 0755 "$binaries/$name" "$root/backend/bin/$name"; done
   find "$root/scripts" -type f -name '*.sh' -exec chmod 0755 {} +
   if [[ -n "$(find "$root" \( -name runtime -o -name .env -o -name '*.sqlite3*' -o -name .venv \) -print -quit)" ]]; then

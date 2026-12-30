@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-Rust 迁移后，当前实现入口为 `backend/src/workers/release.rs`、`backend/src/workers/deploy.rs`、`backend/src/catalog.rs`、`backend/src/hubs.rs` 和 `backend/src/machine/`。本文保留分阶段设计中原有的类名、伪代码与验证记录。现行契约见 [Hub v1](../protocols/hub-v1.schema.json) 和 [OpenAPI](../openapi/orchestrator.json)，旧版真实 CLI 的验证结论不能替代 Rust 版本的环境验收。
+Rust 迁移后，当前实现入口为 `backend/src/workers/release.rs`、`backend/src/workers/deploy.rs`、`backend/src/catalog.rs`、`backend/src/hubs.rs` 和 `hub/src/`。本文保留分阶段设计中原有的类名、伪代码与验证记录。现行契约见 [Hub v1](../protocols/hub-v1.schema.json) 和 [OpenAPI](../openapi/orchestrator.json)，旧版真实 CLI 的验证结论不能替代 Rust 版本的环境验收。
 
 Backend 能从签名 `AgentRuntime` 制品构造类型化 Hub 创建命令，覆盖 Codex、Claude Code 和 OpenClaw 支持的制品形态。目标 Hub 必须在线并申报对应 Adapter，多台合格 Hub 需要显式选择。创建、升级和卸载路径已有单元测试及 Hub 客户端集成测试。
 

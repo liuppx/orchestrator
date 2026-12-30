@@ -2,9 +2,9 @@ use super::*;
 pub(super) mod enrollment;
 mod observations;
 pub(super) use enrollment::managed;
-pub(crate) use observations::revision as target_revision;
+use protocol::{OPS, target_revision, validate_command};
 use sqlx::PgConnection;
-pub(super) const OPS: &str = "yeying-operations";
+
 pub(super) fn online(a: &App, v: &V) -> bool {
     v["status"] == "online"
         && date(&v["last_seen_at"]).is_ok_and(|d| {
@@ -270,7 +270,7 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             for item in list(&b["instances"]) {
                 distinct(&item["capabilities"], "")?;
                 if !item["schedule"].is_null() {
-                    catalog::schedule(&item["schedule"])?;
+                    protocol::schedule(&item["schedule"])?;
                 }
                 check(
                     match text(&item["deployment_mode"]) {
@@ -452,37 +452,6 @@ fn receipt(row: &V) -> V {
         "status": row["status"]
     })
 }
-pub(super) fn validate_command(b: &V) -> Result<()> {
-    let op = text(&b["operation"]);
-    let rt = text(&b["runtime_type"]);
-    let create = &b["create_payload"];
-    let payload = &b["operation_payload"];
-    let expected = match op {
-        "get_instance_logs" => "get_logs",
-        "update_instance_model" => "update_model",
-        "diagnose_instance" => "diagnose",
-        "run_instance_once" => "run_once",
-        "cancel_run" => "cancel_run",
-        _ => "",
-    };
-    check(
-        (op == "create_instance") == create.is_object()
-            && (expected.is_empty() == payload.is_null())
-            && text(&payload["kind"]) == expected,
-        422,
-        "invalid command payload",
-    )?;
-    check(
-        (!matches!(op, "deploy_instance" | "adopt_service" | "unmanage_service") || rt == OPS)
-            && (!matches!(expected, "get_logs" | "update_model" | "diagnose") || rt == "openclaw"),
-        422,
-        "incompatible operation",
-    )?;
-    if create.is_object() {
-        catalog::validate_create(rt, create)?;
-    }
-    Ok(())
-}
 pub(super) async fn issue(
     a: &App,
     h: &str,
@@ -609,7 +578,7 @@ pub(super) async fn issue(
     };
     let mut wire = b.clone();
     wire["desired_revision"] = json!(rev);
-    catalog::schema("HubCommandIssueRequestV1", &wire)?;
+    protocol::schema("HubCommandIssueRequestV1", &wire)?;
     if op == "create_instance" {
         let owner = owner.ok_or_else(|| err(409, "owner required"))?;
         check(item.is_none(), 409, "instance exists")?;

@@ -1693,18 +1693,15 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
- "chrono-tz",
  "clap",
- "croner",
- "dotenvy",
  "ed25519-dalek",
  "fernet",
- "flate2",
  "hex",
  "hmac",
  "jsonschema",
  "k256",
  "nix",
+ "orchestrator-shared",
  "rand 0.8.8",
  "regex",
  "reqwest",
@@ -1715,13 +1712,73 @@ dependencies = [
  "sha3",
  "sqlx",
  "subtle",
- "sysinfo",
- "tar",
  "tempfile",
  "thiserror",
  "tokio",
- "toml",
  "tower",
+ "uuid",
+]
+
+[[package]]
+name = "orchestrator-machine-hub"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "croner",
+ "fernet",
+ "nix",
+ "orchestrator-shared",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "sysinfo",
+ "tempfile",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "orchestrator-release"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "dotenvy",
+ "flate2",
+ "hex",
+ "nix",
+ "regex",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "orchestrator-shared"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "chrono-tz",
+ "croner",
+ "dotenvy",
+ "hex",
+ "jsonschema",
+ "nix",
+ "reqwest",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
  "uuid",
 ]
 

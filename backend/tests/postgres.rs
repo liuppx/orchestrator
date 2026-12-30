@@ -15,6 +15,39 @@ use uuid::Uuid;
 // The production binary enforces one Hub per host, including --once.
 static HUB_PROCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+// Cargo exposes CARGO_BIN_EXE only for binaries in this package. Resolve the
+// sibling package once, and only for tests which actually run a Hub process.
+fn hub_binary() -> &'static str {
+    static BINARY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let build = std::process::Command::new(env!("CARGO"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "build",
+                "--locked",
+                "-p",
+                "orchestrator-machine-hub",
+                "--message-format=json-render-diagnostics",
+            ])
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .expect("build Hub");
+        assert!(build.status.success(), "Hub build failed");
+        String::from_utf8(build.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<V>(line).ok())
+            .find(|artifact| {
+                artifact["target"]["name"] == "orchestrator-machine-hub"
+                    && artifact["executable"].is_string()
+            })
+            .expect("Hub executable")["executable"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    &BINARY
+}
+
 const WALLET: &str = "0x1234567890123456789012345678901234567890";
 const DID: &str = "did:yeying:wid_12345678901234567890123456789012";
 const SCOPE: [&str; 4] = [
@@ -211,7 +244,7 @@ impl Lab {
         let _guard = HUB_PROCESS.lock().await;
         let root = self.root.path();
         let res = self
-            .command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"))
+            .command(hub_binary())
             .env("HUB_BACKEND_URL", &self.base)
             .env("HUB_ID", hub)
             .env("HUB_CREDENTIAL_FILE", root.join(hub))
@@ -702,7 +735,7 @@ async fn one_hub_per_server_even_with_different_ids_and_databases() {
     let _guard = HUB_PROCESS.lock().await;
     let root = lab.root.path();
     let client = |id: &str| {
-        let mut cmd = lab.command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"));
+        let mut cmd = lab.command(hub_binary());
         cmd.env("HUB_ID", id)
             .env("HUB_BACKEND_URL", &lab.base)
             .env("HUB_CREDENTIAL_FILE", root.join(id))
@@ -1030,7 +1063,7 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
     .await;
     let code = invite["code"].as_str().unwrap();
     let hub = || {
-        let mut cmd = lab.command(env!("CARGO_BIN_EXE_orchestrator-machine-hub"));
+        let mut cmd = lab.command(hub_binary());
         cmd.env("HUB_ID", "node-02")
             .env("HUB_BACKEND_URL", &lab.base);
         cmd

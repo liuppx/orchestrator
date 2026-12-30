@@ -8,6 +8,8 @@
 | `orchestrator-hub-service` | `/opt/deploy/orchestrator-hub` | 本版本进程、凭证预检、Backend 接收心跳和清单、命令轮询成功 |
 | `orchestrator-web` | `/opt/deploy/static/orchestrator-web/current` | 独立静态站点，见[部署与运维](deployment.md) |
 
+源码已按 `backend/` 和 `hub/` 分开。两个安装包仍各自使用 `backend/bin/` 和 `backend/.env`，现有安装可直接按本文升级。
+
 ## 构建和验证
 
 从干净的已提交源码构建，构建机系统、CPU 和运行库需与部署机一致。两次构建的本地演练可在没有常驻 Hub 的非 root 测试机执行。安装 Rust、C 工具链、Node.js、npm、jq、tar、curl、openssl、PostgreSQL 命令行工具和服务端工具。
@@ -24,7 +26,7 @@ bash scripts/verify-release.sh "$before" "$after"
 
 ## 首次安装
 
-在部署机用专用账号执行。准备仅可信账号可写的 `/opt/deploy`，确保运行用户可以创建版本目录和链接。通过受信渠道从构建结果 `backend/target/release/orchestrator-release` 分发校验过的原生工具。首次安装后也可以使用当前服务包内的 `backend/bin/orchestrator-release`。
+在部署机用专用账号执行。准备仅可信账号可写的 `/opt/deploy`，确保运行用户可以创建版本目录和链接。通过受信渠道从构建结果 `target/release/orchestrator-release` 分发校验过的原生工具。首次安装后也可以使用当前服务包内的 `backend/bin/orchestrator-release`。
 
 从 Warehouse 将审批对应的 manifest 和该模块归档下载到同一目录。和审批记录独立核对 manifest 的 SHA-256，禁止用刚下载的文件自行生成信任依据。示例中的版本和文件路径必须换成实际值。请在同一 shell 中完成所选模块的步骤。
 
@@ -103,4 +105,4 @@ read -r -p '审批记录中的 manifest SHA-256 ' approved_sha
 
 仅支持已用 Router 脚本安装、只有 `config.gateway.yaml` 且不需要数据库迁移的 Gateway。首次安装和 Router 集群继续走原流程。Hub 必须具有该模块的发布权限。将 Gateway 的共享令牌和至少一个上游 key 放入 0600 的私有 dotenv 文件。文件只接受 `ROUTER_GATEWAY_SHARED_TOKEN`、`ROUTER_GATEWAY_UPSTREAM_API_KEY`、`ROUTER_GATEWAY_OPENAI_API_KEY` 和 `ROUTER_GATEWAY_GEMINI_API_KEY`，不传到控制台。预先确认 Gateway 进程的托管方式，systemd 默认可能在停止 Hub 单元时同时终止其启动的子进程。
 
-按[运维清单模板](../../backend/operations.toml.template)配置 `services.gateway_release`，填入已审定的本地清单路径、清单摘要、私有配置路径和唯一目标版本。重启 Hub，在控制台核对当前与目标版本，点击部署。此入口只开放检查和指定版本发布，自动发现不会授权发布。工具执行 Gateway 自带的健康检查及冒烟，Hub 另行复核版本和可选本机探针。复核发生在切换之后，失败时需人工复查。控制台执行记录使用 `DEPLOY_ROLLED_BACK` 和 `DEPLOY_RECOVERY_FAILED` 区分恢复结果，主机保留 `.router.releases.jsonl`。
+按[运维清单模板](../../hub/operations.toml.template)配置 `services.gateway_release`，填入已审定的本地清单路径、清单摘要、私有配置路径和唯一目标版本。重启 Hub，在控制台核对当前与目标版本，点击部署。此入口只开放检查和指定版本发布，自动发现不会授权发布。工具执行 Gateway 自带的健康检查及冒烟，Hub 另行复核版本和可选本机探针。复核发生在切换之后，失败时需人工复查。控制台执行记录使用 `DEPLOY_ROLLED_BACK` 和 `DEPLOY_RECOVERY_FAILED` 区分恢复结果，主机保留 `.router.releases.jsonl`。

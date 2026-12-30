@@ -102,7 +102,7 @@ impl Worker {
         Ok(())
     }
     async fn compose(&self, dir: &Path, project: &str, up: bool, bundle: &V) -> A<()> {
-        let mut cmd = machine::clean("docker");
+        let mut cmd = orchestrator_shared::process::clean("docker");
         cmd.current_dir(dir).args([
             "compose",
             "--env-file",
@@ -117,7 +117,10 @@ impl Worker {
         } else {
             cmd.args(["down", "--remove-orphans"]);
         }
-        ensure!(machine::process(cmd, 300).await? == 0, "COMPOSE_FAILED");
+        ensure!(
+            orchestrator_shared::process::process(cmd, 300).await? == 0,
+            "COMPOSE_FAILED"
+        );
         if !up {
             return Ok(());
         }
@@ -236,7 +239,7 @@ impl Worker {
                 "runtime_type": rt,
                 "instance_id": key,
                 "create_payload": bundle["create_payload"],
-                "target_hub_id": self.a.vars.get("HUB_WORKER_TARGET_HUB_ID").filter(|s|!s.is_empty())
+                "target_hub_id": self.a.value("HUB_WORKER_TARGET_HUB_ID").filter(|s|!s.is_empty())
             }),None).await?;
             current["instance_id"] = json!(key);
             current["runtime"] = json!(rt);

@@ -71,7 +71,7 @@ fn agent(r: &V, name: &str) -> A<V> {
             .unwrap()
             .extend(r["task"].as_object().unwrap().clone());
     }
-    catalog::validate_create(rt, &p)?;
+    protocol::validate_create(rt, &p)?;
     Ok(p)
 }
 fn compose(r: &V, source: &str) -> A<V> {

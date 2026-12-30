@@ -1,8 +1,10 @@
 # Orchestrator
 
-用一个控制台管理机器、服务、定时任务和智能体实例。后端使用 Rust，前端使用 React。
+用一个控制台管理机器、服务、定时任务和智能体实例。中心部署 [Rust Backend](backend/README.md) 和 [React Web](web/)，每台受管服务器运行一个 [Machine Hub](hub/README.md)。
 
 ## 本地快速开始
+
+以下命令启动控制台。需要联调机器时，另见 [Hub 本地开发](hub/README.md#本地开发)。
 
 准备 Rust 稳定版（已用 1.97.1 验证）和 C 编译工具链、Node.js 22+、npm 和 PostgreSQL。在仓库根目录初始化配置和前端依赖。
 

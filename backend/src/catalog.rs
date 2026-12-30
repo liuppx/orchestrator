@@ -1,97 +1,6 @@
 use super::*;
+use protocol::{model_allowed, schedule, validate_create};
 use std::collections::BTreeMap;
-pub(super) fn schema(name: &str, v: &V) -> Result<()> {
-    static CONTRACT: LazyLock<HashMap<String, jsonschema::Validator>> = LazyLock::new(|| {
-        let doc: V =
-            serde_json::from_str(include_str!("../../docs/protocols/hub-v1.schema.json")).unwrap();
-        [
-            "HubOpenClawCreatePayloadV1",
-            "HubCliTaskCreatePayloadV1",
-            "HubCommandV1",
-            "HubCommandEventV1",
-            "HubScheduledRunEventV1",
-            "HubCommandIssueRequestV1",
-            "HubInstanceScheduleV1",
-        ]
-        .into_iter()
-        .map(|name| {
-            let root = json!({"$defs":doc["$defs"],"$ref":format!("#/$defs/{name}")});
-            (
-                name.to_string(),
-                jsonschema::options()
-                    .should_validate_formats(true)
-                    .build(&root)
-                    .unwrap(),
-            )
-        })
-        .collect()
-    });
-    check(
-        CONTRACT[name].is_valid(v),
-        422,
-        "Hub protocol validation failed",
-    )
-}
-pub(super) fn schedule(v: &V) -> Result<()> {
-    schema("HubInstanceScheduleV1", v)?;
-    if let Some(z) = v["timezone"].as_str() {
-        check(z.parse::<chrono_tz::Tz>().is_ok(), 422, "invalid timezone")?;
-    }
-    let expr = text(&v["expr"]);
-    check(
-        if v["kind"] == "interval" {
-            v["seconds"].is_number() && v["expr"].is_null()
-        } else {
-            expr.split_whitespace().count() == 5
-                && expr.parse::<croner::Cron>().is_ok()
-                && v["seconds"].is_null()
-        },
-        422,
-        "invalid schedule",
-    )
-}
-pub(super) fn validate_create(rt: &str, p: &V) -> Result<()> {
-    let cli = matches!(rt, "codex" | "claude-code");
-    schema(
-        if cli {
-            "HubCliTaskCreatePayloadV1"
-        } else {
-            "HubOpenClawCreatePayloadV1"
-        },
-        p,
-    )?;
-    let scheduled = p["deployment_mode"] == "scheduled";
-    check(
-        scheduled == p["schedule"].is_object(),
-        422,
-        "invalid deployment mode",
-    )?;
-    if scheduled {
-        schedule(&p["schedule"])?;
-    }
-    if cli {
-        check(
-            scheduled
-                && p[if rt == "codex" {
-                    "claude_permission_mode"
-                } else {
-                    "codex_sandbox"
-                }]
-                .is_null(),
-            422,
-            "invalid CLI policy",
-        )
-    } else {
-        let ding = p["kind"] == "dingtalk";
-        check(
-            rt == "openclaw"
-                && ding == !text(&p["dingtalk_client_id"]).is_empty()
-                && ding == !text(&p["dingtalk_client_secret_envelope"]).is_empty(),
-            422,
-            "invalid message channel",
-        )
-    }
-}
 async fn directory(a: &App) -> Result<Vec<V>> {
     if a.pool.is_none() {
         return Ok(Vec::new());
@@ -130,7 +39,7 @@ async fn providers(a: &App) -> Result<V> {
     for row in directory(a).await?.iter().filter(|x| hubs::online(a, x)) {
         for ad in list(&row["metadata_json"]["adapters"]) {
             let rt = text(&ad["runtime_type"]);
-            if rt == hubs::OPS {
+            if rt == protocol::OPS {
                 continue;
             }
             let (caps, hosts) = entries.entry(rt.to_string()).or_default();
@@ -597,18 +506,4 @@ pub(super) async fn handle(r: &Request, p: &[&str], w: &str) -> Result<Response>
             json!({"message":"completed by Machine Hub","instance":view(&getrow().await?,legacy),"run_id":payload["run_id"]})
         }
     }))
-}
-
-pub(super) fn model_allowed(a: &App, model: &str) -> Result<()> {
-    let allowed = a
-        .vars
-        .get("HUB_MODEL_ALLOWLIST")
-        .map(String::as_str)
-        .unwrap_or("gpt-5.3-codex,gpt-5.1-mini")
-        .trim();
-    check(
-        allowed.is_empty() || allowed.split(',').any(|s| s.trim() == model),
-        400,
-        "model not in allowlist",
-    )
 }

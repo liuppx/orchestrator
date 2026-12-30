@@ -9,7 +9,7 @@ if [[ -z "${ORCHESTRATOR_ISOLATED_TEST:-}" ]]; then
 fi
 old="$(cd -P "$1" && pwd)"
 new="$(cd -P "$2" && pwd)"
-release="$(cd -P "$(dirname "$0")/../backend/target/release" && pwd)/orchestrator-release"
+release="$(cd -P "$(dirname "$0")/../target/release" && pwd)/orchestrator-release"
 [[ -x "$release" ]]
 work="$(mktemp -d /tmp/orchestrator-check.XXXXXXXX)"
 export HOME="$work"

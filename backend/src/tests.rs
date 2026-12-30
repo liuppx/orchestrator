@@ -262,7 +262,7 @@ fn protocol_validate_payloads() {
         "operation": "create_instance",
         "create_payload": {"name":"daily","prompt":"test","kind":"cli_task","deployment_mode":"scheduled","schedule":schedule}
     });
-    hubs::validate_command(&cmd).unwrap();
+    protocol::validate_command(&cmd).unwrap();
     for (k, val) in [
         ("codex_sandbox", json!("unsafe")),
         ("raw_command", json!("not supported")),
@@ -271,16 +271,16 @@ fn protocol_validate_payloads() {
     ] {
         let mut invalid = cmd.clone();
         invalid["create_payload"][k] = val;
-        assert!(hubs::validate_command(&invalid).is_err())
+        assert!(protocol::validate_command(&invalid).is_err())
     }
     cmd["operation"] = json!("start_instance");
-    assert!(hubs::validate_command(&cmd).is_err());
+    assert!(protocol::validate_command(&cmd).is_err());
     assert!(
-        hubs::validate_command(&json!({"operation":"deploy_instance","runtime_type":"codex"}))
+        protocol::validate_command(&json!({"operation":"deploy_instance","runtime_type":"codex"}))
             .is_err()
     );
     assert!(
-        catalog::validate_create(
+        protocol::validate_create(
             "openclaw",
             &json!({"name":"demo","kind":"dingtalk","dingtalk_client_id":"app"})
         )
@@ -295,9 +295,9 @@ fn schedule_validation() {
         json!({"kind":"cron","expr":"* * * * *","timezone":"invalid"}),
         json!({"kind":"interval","seconds":3600,"expr":"0 * * * *"}),
     ] {
-        assert!(catalog::schedule(&bad).is_err(), "{bad}")
+        assert!(protocol::schedule(&bad).is_err(), "{bad}")
     }
-    catalog::schedule(&json!({"kind":"cron","expr":"0 * * * *","timezone":"Asia/Shanghai"}))
+    protocol::schedule(&json!({"kind":"cron","expr":"0 * * * *","timezone":"Asia/Shanghai"}))
         .unwrap()
 }
 #[test]
@@ -330,7 +330,7 @@ fn identifiers_and_operator_defaults() {
     )
     .unwrap();
     assert!(a.operators("wallet").is_empty());
-    assert!(catalog::model_allowed(&a, "unlisted").is_err())
+    assert!(protocol::model_allowed(&a, "unlisted").is_err())
 }
 #[test]
 fn http_and_machine_contracts_are_consistent() {

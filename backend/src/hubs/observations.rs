@@ -20,20 +20,7 @@ pub(super) fn observed(a: &App, item: &V, now: DateTime<Utc>) -> bool {
     recent(&item["observed_at"], now, max_age(a))
 }
 
-// A new poll increments inventory_revision even if the target is unchanged.
-// Bind confirmation to the workload itself. Never include a capture timestamp.
-pub(crate) fn revision(item: &V) -> String {
-    digest(
-        select(
-            item,
-            "instance_id runtime_type workload_type display_name runtime_version
-            deploy_version port observed_state probe capabilities schedule service_source service_unit
-            management permitted_actions service_fingerprint service_generation",
-        )
-        .to_string(),
-    )
-}
-
+use protocol::target_revision as revision;
 pub(super) fn allowed(item: &V, op: &str) -> bool {
     match text(&item["management"]) {
         "candidate" => op == "adopt_service",

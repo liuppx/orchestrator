@@ -58,11 +58,12 @@ fn valid_unit(unit: &str) -> bool {
 }
 
 pub(super) fn is_target(command: &V) -> bool {
-    command["runtime_type"] == hubs::OPS && text(&command["target_instance_id"]).starts_with(PREFIX)
+    command["runtime_type"] == protocol::OPS
+        && text(&command["target_instance_id"]).starts_with(PREFIX)
 }
 
 impl Discovery {
-    pub fn load(a: &App, ops: Option<&operations::Operations>) -> A<Self> {
+    pub fn load(a: &Settings, ops: Option<&operations::Operations>) -> A<Self> {
         let root = match a.get("HUB_DISCOVERY_ROOT", "") {
             "" => None,
             dir => {
@@ -198,7 +199,7 @@ impl Discovery {
     }
 
     async fn observe(&self, key: &str, rule: &Rule, approved: &str) -> Option<Target> {
-        let mut item = json!({"runtime_type":hubs::OPS,"instance_id":key,"workload_type":"service",
+        let mut item = json!({"runtime_type":protocol::OPS,"instance_id":key,"workload_type":"service",
             "deployment_mode":"service","display_name":rule.id,"port":rule.port,
             "probe":if rule.health_path.is_some(){"http"}else if rule.port.is_some(){"tcp"}else{"none"}});
         let (directory, mut state, identity) = if let Some(unit) = &rule.unit {
@@ -356,7 +357,7 @@ impl Discovery {
             return Ok(stale());
         };
         let item = &target.item;
-        if c["target_revision"] != hubs::target_revision(item)
+        if c["target_revision"] != protocol::target_revision(item)
             || !list(&item["capabilities"]).contains(&c["operation"])
         {
             return Ok(stale());
@@ -414,8 +415,8 @@ mod tests {
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    fn app(root: &Path, rules: V) -> App {
-        App::new(
+    fn app(root: &Path, rules: V) -> Settings {
+        Settings::new(
             HashMap::from([
                 (
                     "HUB_DISCOVERY_ROOT".into(),
@@ -517,7 +518,7 @@ esac
         source.systemctl = Some(ctl);
         let source = Arc::new(source);
         let (_guard, mut db) = journal::open(&root.join("state"), "one").await.unwrap();
-        let command = |item: &V, op: &str| json!({"target_instance_id":item["instance_id"],"operation":op,"target_revision":hubs::target_revision(item)});
+        let command = |item: &V, op: &str| json!({"target_instance_id":item["instance_id"],"operation":op,"target_revision":protocol::target_revision(item)});
         let mut items = vec![];
         source.inventory(&mut db, &mut items).await.unwrap();
         let item = &items[0];

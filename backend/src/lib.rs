@@ -8,6 +8,13 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use chrono::{DateTime, Duration, Utc};
+pub use orchestrator_shared::shutdown;
+use orchestrator_shared::{
+    config::{Service, Settings, load_config},
+    date, digest, id, list, protocol, secure_origin, secure_url, select,
+    state::write_private,
+    text, valid_id,
+};
 use rand::RngCore;
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
@@ -18,7 +25,7 @@ use std::{
     io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock},
+    sync::LazyLock,
 };
 use uuid::Uuid;
 
@@ -26,7 +33,6 @@ mod auth;
 mod catalog;
 pub mod db;
 mod hubs;
-pub mod machine;
 mod tasks;
 pub mod workers;
 mod workspaces;
@@ -40,6 +46,11 @@ fn err(status: u16, message: &str) -> Error {
 }
 fn check(ok: bool, status: u16, msg: &str) -> Result<()> {
     if ok { Ok(()) } else { Err(err(status, msg)) }
+}
+impl From<orchestrator_shared::Error> for Error {
+    fn from(error: orchestrator_shared::Error) -> Self {
+        err(error.0, error.1)
+    }
 }
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
@@ -71,154 +82,38 @@ fn response(v: V) -> Response {
 fn ok(v: V) -> Response {
     response(json!({"code":200,"message":"success","data":v}))
 }
-fn id() -> String {
-    Uuid::new_v4().to_string()
-}
 fn random(n: usize) -> String {
     let mut b = vec![0; n];
     rand::rngs::OsRng.fill_bytes(&mut b);
     B64.encode(b)
 }
-fn digest(x: impl AsRef<[u8]>) -> String {
-    hex::encode(Sha256::digest(x))
-}
-fn text(v: &V) -> &str {
-    v.as_str().unwrap_or_default()
-}
-fn list(v: &V) -> &[V] {
-    v.as_array().map(Vec::as_slice).unwrap_or_default()
-}
-fn select(v: &V, keys: &str) -> V {
-    V::Object(
-        keys.split_whitespace()
-            .filter_map(|k| v.get(k).map(|x| (k.to_owned(), x.clone())))
-            .collect(),
-    )
-}
-fn date(v: &V) -> Result<DateTime<Utc>> {
-    text(v).parse().map_err(|_| err(422, "invalid timestamp"))
-}
-fn valid_id(s: &str) -> bool {
-    (1..=128).contains(&s.len())
-        && s.as_bytes()[0].is_ascii_alphanumeric()
-        && s.bytes()
-            .all(|x| x.is_ascii_alphanumeric() || b"_.:-".contains(&x))
-}
 fn constant(a: &str, b: &str) -> bool {
     use subtle::ConstantTimeEq;
     bool::from(a.as_bytes().ct_eq(b.as_bytes()))
 }
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.tmp", id()));
-    let mut f = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    fs::rename(tmp, path)
-}
-
-fn check_storage(vars: &HashMap<String, String>, root: &Path, hub: bool) -> anyhow::Result<()> {
-    let get = |k: &str| vars.get(k).map(String::as_str).unwrap_or("");
-    if !hub {
-        anyhow::ensure!(
-            !get("HUB_DATABASE_URL").is_empty(),
-            "HUB_DATABASE_URL is required"
-        );
-        let secret = get("HUB_SESSION_SECRET").trim();
-        anyhow::ensure!(
-            !secret.is_empty() && secret != "change-me-control-plane-session-secret",
-            "set a stable HUB_SESSION_SECRET"
-        );
-    }
-    anyhow::ensure!(
-        get("HUB_REPO_ROOT").is_empty(),
-        "unset HUB_REPO_ROOT for versioned packages"
-    );
-    for key in [
-        "HUB_RUNTIME_DIR",
-        "HUB_INSTANCES_ROOT",
-        "HUB_CLIENT_STATE_DB",
-        "HUB_CREDENTIAL_FILE",
-        "HUB_OPERATIONS_FILE",
-        "HUB_OPENCLAW_STATE_FILE",
-        "HUB_OPENCLAW_INSTANCES_ROOT",
-        "HUB_OPENCLAW_SECRET_STORE_DIR",
-        "HUB_SECRET_STORE_DIR",
-        "HUB_APPLICATIONS_DIR",
-        "HUB_APPLICATION_CONFIG_DIR",
-    ] {
-        let value = get(key);
-        if value.is_empty() && !matches!(key, "HUB_RUNTIME_DIR" | "HUB_INSTANCES_ROOT") {
-            continue;
-        }
-        let path = Path::new(value);
-        let parent = path.ancestors().find(|p| p.exists()).unwrap_or(path);
-        anyhow::ensure!(
-            path.is_absolute()
-                && !value.contains(['\n', '\r'])
-                && !path
-                    .components()
-                    .any(|p| p == std::path::Component::ParentDir)
-                && !parent.canonicalize()?.starts_with(root),
-            "{key} must be an absolute path outside the release"
-        );
-    }
-    Ok(())
-}
-
 #[derive(Clone)]
 pub struct App {
-    vars: Arc<HashMap<String, String>>,
+    settings: Settings,
     pool: Option<PgPool>,
-    http: reqwest::Client,
-    root: PathBuf,
 }
+
+impl std::ops::Deref for App {
+    type Target = Settings;
+    fn deref(&self) -> &Settings {
+        &self.settings
+    }
+}
+
 impl App {
     pub fn load() -> anyhow::Result<Self> {
-        Self::load_config(None)
+        let (vars, root) = load_config(None)?;
+        Self::new(vars, root)
     }
-    /// Production scripts use the same dotenv parser as the running process.
-    /// Validate persistence before stopping the old release or starting a new one.
-    pub fn check_release(hub: bool) -> anyhow::Result<Self> {
-        Self::load_config(Some(hub))
-    }
-    fn load_config(release: Option<bool>) -> anyhow::Result<Self> {
-        let cwd = env::current_dir()?;
-        let root = if cwd.join("backend").is_dir() {
-            cwd
-        } else {
-            cwd.parent().unwrap_or(&cwd).to_owned()
-        };
-        let path = root.join("backend/.env");
-        let mut vars = HashMap::new();
-        if path.exists() {
-            for item in dotenvy::from_path_iter(&path)? {
-                let (k, v) = item.map_err(|_| anyhow::anyhow!("invalid backend/.env"))?;
-                vars.insert(k, v);
-            }
-        }
-        vars.extend(env::vars().filter(|(k, _)| {
-            ["HUB_", "IDENTITY_", "NODE_", "ROUTER_", "YEYING_"]
-                .iter()
-                .any(|p| k.starts_with(p))
-        }));
-        if let Some(hub) = release {
-            anyhow::ensure!(path.is_file(), "backend/.env is required");
-            check_storage(&vars, &root, hub)?;
-        }
+    pub fn check_release() -> anyhow::Result<Self> {
+        let (vars, root) = load_config(Some(Service::Backend))?;
         Self::new(vars, root)
     }
     pub fn new(mut vars: HashMap<String, String>, root: PathBuf) -> anyhow::Result<Self> {
-        let root = vars
-            .get("HUB_REPO_ROOT")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or(root);
         let pool = vars
             .get("HUB_DATABASE_URL")
             .filter(|s| !s.is_empty())
@@ -258,32 +153,10 @@ impl App {
                 "invalid enrollment wallet"
             );
         }
-        let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
         Ok(Self {
-            vars: Arc::new(vars),
+            settings: Settings::new(vars, root)?,
             pool,
-            http,
-            root,
         })
-    }
-    pub fn get<'a>(&'a self, key: &str, default: &'a str) -> &'a str {
-        self.vars
-            .get(key)
-            .map(String::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(default)
-    }
-    fn num(&self, key: &str, default: i64) -> i64 {
-        self.get(key, "").parse().unwrap_or(default)
-    }
-    fn map(&self, key: &str) -> V {
-        serde_json::from_str(self.get(key, "{}")).unwrap_or(V::Null)
-    }
-    fn path(&self, key: &str, default: &str) -> PathBuf {
-        self.root.join(self.get(key, default))
     }
     pub async fn check_router(&self) -> anyhow::Result<()> {
         let key = self.get("ROUTER_API_KEY", "");
@@ -306,9 +179,6 @@ impl App {
         );
         Ok(())
     }
-    pub fn runtime(&self) -> PathBuf {
-        self.path("HUB_RUNTIME_DIR", "runtime/control-plane")
-    }
     fn pg(&self) -> Result<&PgPool> {
         self.pool
             .as_ref()
@@ -324,19 +194,6 @@ impl App {
             .collect()
     }
 }
-fn secure_origin(url: &str) -> bool {
-    !url.contains(['?', '#']) && secure_url(url)
-}
-fn secure_url(url: &str) -> bool {
-    reqwest::Url::parse(url).is_ok_and(|u| {
-        u.username().is_empty()
-            && u.password().is_none()
-            && (u.scheme() == "https"
-                || u.scheme() == "http"
-                    && matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
-    })
-}
-
 struct Request {
     app: App,
     headers: HeaderMap,
@@ -492,11 +349,5 @@ async fn dispatch(
         .insert("cache-control", "no-store".parse().unwrap());
     Ok(resp)
 }
-pub async fn shutdown() {
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        .expect("signal handler");
-    tokio::select! {_=tokio::signal::ctrl_c()=>{},_=term.recv()=>{}}
-}
-
 #[cfg(test)]
 mod tests;

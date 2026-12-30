@@ -2,7 +2,7 @@ use orchestrator::{App, db, router, shutdown};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     if std::env::args().nth(1).as_deref() == Some("check-release") {
-        App::check_release(false)?;
+        App::check_release()?;
         return Ok(());
     }
     let app = App::load()?;

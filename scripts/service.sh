@@ -7,7 +7,7 @@ if [[ ! -x "$binary" && -x "$root/backend/bin/orchestrator-machine-hub" ]]; then
   hub=true
   binary="$root/backend/bin/orchestrator-machine-hub"
 elif [[ ! -x "$binary" ]]; then
-  binary="$root/backend/target/release/orchestrator"
+  binary="$root/target/release/orchestrator"
 fi
 
 service_paths() {

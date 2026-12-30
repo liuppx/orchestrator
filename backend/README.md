@@ -4,14 +4,14 @@
 
 ## 代码入口
 
-- `src/main.rs` 和 `src/lib.rs` 负责服务启动、配置、Axum 路由和请求校验。HTTP 路由定义来自[OpenAPI](../docs/openapi/orchestrator.json)，协议消息见[Hub v1](../docs/protocols/hub-v1.schema.json)。两份契约均在编译时嵌入，构建时需要完整仓库。
+- `src/main.rs` 和 `src/lib.rs` 负责中心服务启动、Axum 路由和请求校验。配置加载位于[共享库](../crates/shared/src/config.rs)。HTTP 路由定义来自[OpenAPI](../docs/openapi/orchestrator.json)，协议消息见[Hub v1](../docs/protocols/hub-v1.schema.json)。两份契约均在编译时嵌入，构建时需要完整仓库。
 - `src/auth.rs` 管理钱包、通行证和签名会话。`src/catalog.rs`、`src/hubs.rs` 和 `src/tasks.rs` 管理实例、机器、指令和 Project 任务。`src/workspaces.rs` 对接独立业务智能体。
-- `src/machine/` 管理本机适配器和 SQLite 执行记录。`src/workers/` 负责 Node 发布包验证、应用部署和 Warehouse 投递。
-- `src/db.rs` 通过 SQLx 执行 `sql/0001_*.sql` 起的 PostgreSQL 迁移并复用历史版本表。新增变更需追加脚本并注册版本。`sql/hub_client.sql` 只用于机器本地记录。
+- 受管机器进程单独维护在 [hub/](../hub/README.md)。`src/workers/` 负责 Node 发布包验证、应用部署和 Warehouse 投递。
+- `src/db.rs` 通过 SQLx 执行 `sql/0001_*.sql` 起的 PostgreSQL 迁移并复用历史版本表。新增变更需追加脚本并注册版本。机器本地记录由 [Hub SQLite](../hub/sql/hub_client.sql) 管理。
 
 ## 验证
 
-在 `backend/` 目录执行以下命令。
+在 `backend/` 目录执行以下命令，验证中心服务和 worker。默认构建产物位于仓库根目录的 `target/`。
 
 ```bash
 cargo fmt --check
@@ -26,4 +26,4 @@ cargo build --locked --release --bins
 ORCHESTRATOR_TEST_DATABASE_URL=postgresql://localhost/orchestrator_test cargo test --locked --test postgres -- --ignored
 ```
 
-浏览器端到端测试在社区 tester 仓库的 orchestrator 目录维护。
+涉及机器的集成测试会自动构建并启动工作区中的 Hub。请在没有常驻 Hub 的测试机运行。在仓库根目录执行 `cargo test --workspace --locked` 验证所有 Rust 包。浏览器端到端测试在社区 tester 仓库的 `products/orchestrator/` 维护。
