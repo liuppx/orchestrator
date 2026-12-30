@@ -132,7 +132,7 @@ Project 生命周期兼容路由、Node worker claim/heartbeat/release/result、
 | POST | `/api/v1/internal/hubs/{hub_id}/credentials/{credential_id}/revoke` | 管理员撤销 credential |
 | POST | `/api/v1/internal/hubs/{hub_id}/heartbeat` | Hub 上报版本、机器元数据和 Adapter 能力 |
 | PUT | `/api/v1/internal/hubs/{hub_id}/inventory` | Hub 上报完整 Runtime Instance 清单 |
-| GET | `/api/v1/internal/hubs/{hub_id}/commands` | Hub 拉取命令，claim 时创建 60 秒 lease 和递增 attempt；过期 lease 可以由新 attempt 回收 |
+| POST | `/api/v1/internal/hubs/{hub_id}/commands:claim` | Hub 领取命令，claim 时创建 60 秒 lease 和递增 attempt；过期 lease 可以由新 attempt 回收 |
 | POST | `/api/v1/internal/hubs/{hub_id}/commands/{command_id}/lease` | 当前 attempt 续租；租约已经失效或 attempt 不匹配时拒绝续租 |
 | POST | `/api/v1/internal/hubs/{hub_id}/events` | Hub 批量补报连续序号事件，服务端去重并确认 cursor |
 | POST | `/api/v1/internal/hubs/{hub_id}/commands` | 管理员签发类型化命令；除创建命令外，要求目标 Instance 在最新 inventory 且 capability 已声明 |

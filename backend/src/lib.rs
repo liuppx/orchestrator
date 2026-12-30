@@ -302,14 +302,10 @@ async fn dispatch(
     Query(query): Query<HashMap<String, String>>,
     bytes: Bytes,
 ) -> Result<Response> {
-    // Axum routes HEAD to GET. Never execute a stateful legacy GET on HEAD.
+    // Axum routes HEAD to GET. Never execute passport callbacks on HEAD.
     let method = if method == Method::HEAD {
         let path = matched.as_str();
-        check(
-            !path.ends_with("/commands") && !path.contains("/auth/passport/"),
-            405,
-            "HEAD not supported",
-        )?;
+        check(!path.contains("/auth/passport/"), 405, "HEAD not supported")?;
         Method::GET
     } else {
         method
@@ -355,9 +351,7 @@ async fn dispatch(
             let session = auth::session(&req)?;
             let wallet = text(&session["wallet_id"]);
             match p {
-                ["machine", "enrollments"] | ["machine-enrollments"] => {
-                    hubs::enrollment::console(&req, None, wallet).await?
-                }
+                ["machine", "enrollments"] => hubs::enrollment::console(&req, None, wallet).await?,
                 ["machine", "enrollments", action] => {
                     hubs::enrollment::console(
                         &req,
@@ -369,9 +363,6 @@ async fn dispatch(
                         wallet,
                     )
                     .await?
-                }
-                ["machine-enrollments", invite, "revoke"] => {
-                    hubs::enrollment::console(&req, Some(invite), wallet).await?
                 }
                 ["machines", ..] => hubs::machines(&req, p, wallet).await?,
                 ["runtime", ..] | ["agent", "instances", ..] => {

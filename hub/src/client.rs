@@ -108,21 +108,8 @@ impl Client {
         }
     }
     async fn claim(&self) -> A<V> {
-        match self
-            .request(Method::POST, "commands:claim?limit=1", json!({}))
+        self.request(Method::POST, "commands:claim?limit=1", json!({}))
             .await
-        {
-            // Older control planes lack the action route. Never repeat a claim
-            // after a timeout, an authorization failure or a server error.
-            Err(e)
-                if e.downcast_ref::<reqwest::Error>()
-                    .and_then(reqwest::Error::status)
-                    .is_some_and(|s| matches!(s.as_u16(), 404 | 405)) =>
-            {
-                self.request(Method::GET, "commands?limit=1", V::Null).await
-            }
-            result => result,
-        }
     }
     pub(super) async fn cycle(&self, db: &mut Conn) -> A<()> {
         self.heartbeat().await?;

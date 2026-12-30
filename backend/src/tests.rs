@@ -182,7 +182,6 @@ async fn public_endpoints_and_authorization() {
         "agents",
         "agent/types",
         "auth/me",
-        "machine-enrollments",
         "machine/enrollments",
     ] {
         call(&api, "GET", &format!("public/{path}"), json!({}), "", 401).await;
@@ -366,6 +365,20 @@ async fn api_errors_have_stable_codes_and_matching_request_ids() {
     for (method, path, status, code) in [
         ("GET", "public/auth/me", 401, "UNAUTHORIZED"),
         ("GET", "public/notfound", 404, "NOT_FOUND"),
+        ("GET", "public/machine-enrollments", 404, "NOT_FOUND"),
+        ("POST", "public/machine-enrollments", 404, "NOT_FOUND"),
+        (
+            "POST",
+            "public/machine-enrollments/abc/revoke",
+            404,
+            "NOT_FOUND",
+        ),
+        (
+            "GET",
+            "internal/hubs/test/commands",
+            405,
+            "METHOD_NOT_ALLOWED",
+        ),
         (
             "POST",
             "public/machine/enrollments/abc:unknown",
@@ -414,8 +427,15 @@ fn openapi_documents_access_and_error_contracts() {
             );
         }
     }
-    assert_eq!(
-        API["paths"]["/api/v1/internal/hubs/{hub_id}/commands"]["get"]["deprecated"],
-        true
+    assert!(
+        API["paths"]["/api/v1/internal/hubs/{hub_id}/commands"]
+            .get("get")
+            .is_none()
     );
+    for (path, entry) in API["paths"].as_object().unwrap() {
+        assert!(!path.contains("machine-enrollments"), "{path}");
+        for operation in entry.as_object().unwrap().values() {
+            assert_ne!(operation["deprecated"], true, "{path}");
+        }
+    }
 }

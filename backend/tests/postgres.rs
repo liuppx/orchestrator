@@ -961,7 +961,10 @@ async fn machine_samples_health_freshness_and_command_fencing() {
     assert_eq!(request(activity(), 200).await[0]["status"], "succeeded");
 
     request(command(revision), 202).await;
-    let claim = || lab.get("internal/hubs/ops/commands").bearer_auth(&token);
+    let claim = || {
+        lab.post("internal/hubs/ops/commands:claim", json!({}))
+            .bearer_auth(&token)
+    };
     let claimed = request(claim(), 200).await;
     assert_eq!(claimed["commands"][0]["target_revision"], *revision);
     q("UPDATE machine_hub_commands SET lease_expires_at=now()-interval '1 second' WHERE status='running'")
@@ -1071,7 +1074,7 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
     let cookie = lab.login().await;
     let _guard = HUB_PROCESS.lock().await;
     let invite = request(
-        lab.post("public/machine-enrollments", json!({"hub_id":"node-02"}))
+        lab.post("public/machine/enrollments", json!({"hub_id":"node-02"}))
             .header("cookie", &cookie),
         200,
     )
@@ -1130,7 +1133,7 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
     assert_eq!(data[0]["status"], "online");
     assert_eq!(data[0]["inventory_revision"], 1);
     let status = request(
-        lab.get("public/machine-enrollments")
+        lab.get("public/machine/enrollments")
             .header("cookie", &cookie),
         200,
     )
