@@ -107,6 +107,122 @@ fn deploy(failure: &str) -> (i32, String, String) {
 }
 
 #[test]
+fn upgrades_nested_legacy_hub_to_flat_package_and_preserves_env() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let legacy_name = "orchestrator-hub-service-v1.0.0-abcdef0";
+    let legacy = root.join(legacy_name);
+    fs::create_dir_all(legacy.join("backend/bin")).unwrap();
+    fs::create_dir_all(legacy.join("scripts")).unwrap();
+    fs::write(
+        legacy.join("backend/.env"),
+        "HUB_ID=legacy-hub\nHUB_BACKEND_URL=https://example.test\n",
+    )
+    .unwrap();
+    fs::write(
+        legacy.join("backend/bin/orchestrator-machine-hub"),
+        "legacy binary",
+    )
+    .unwrap();
+    for (name, script) in [
+        ("starter", "echo legacy-$1 >> ../events\n"),
+        ("health-check", "exit 0\n"),
+        ("test", "exit 0\n"),
+    ] {
+        fs::write(legacy.join(format!("scripts/{name}.sh")), script).unwrap();
+    }
+    symlink(legacy_name, root.join("orchestrator-hub")).unwrap();
+
+    let package_root = "orchestrator-hub-v1.0.1-1234567";
+    let source = root.join("package-source");
+    fs::create_dir_all(source.join("bin")).unwrap();
+    fs::create_dir_all(source.join("scripts")).unwrap();
+    fs::write(source.join(".env.template"), "# hub config template\n").unwrap();
+    fs::write(
+        source.join("operations.toml.template"),
+        "# operations template\n",
+    )
+    .unwrap();
+    for name in ["orchestrator-machine-hub", "orchestrator-release"] {
+        let path = source.join(format!("bin/{name}"));
+        fs::write(&path, "flat package executable\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    for (name, script) in [
+        ("starter", "echo flat-$1 >> ../events\n"),
+        ("health-check", "exit 0\n"),
+        ("test", "exit 0\n"),
+        (
+            "upgrade",
+            "case \"$1\" in\n  prepare) test ! -e \"$3/.env\" ;;\n  copy-config) cp \"$2/backend/.env\" \"$3/.env\" ;;\n  post-copy) test -f \"$3/.env\" ;;\n  finalize) cmp -s \"$2/backend/.env\" \"$3/.env\" ;;\n  *) exit 2 ;;\nesac\n",
+        ),
+    ] {
+        let path = source.join(format!("scripts/{name}.sh"));
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    archive.follow_symlinks(false);
+    archive.append_dir_all(package_root, &source).unwrap();
+    let bytes = archive.into_inner().unwrap().finish().unwrap();
+    let package = format!("{package_root}.tar.gz");
+    fs::write(root.join(&package), &bytes).unwrap();
+    let source_commit = "1234567890".repeat(4);
+    let manifest = json!({
+        "schema_version": 1,
+        "repository": "orchestrator",
+        "source_commit": source_commit,
+        "artifacts": [{
+            "unit_id": "orchestrator-hub",
+            "type": "service",
+            "version": "1.0.1",
+            "package": package,
+            "package_root": package_root,
+            "sha256": hex::encode(Sha256::digest(&bytes)),
+            "service_target": {"module": "orchestrator-hub", "path": "/opt/deploy/orchestrator-hub"}
+        }]
+    });
+    let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+    fs::write(root.join("manifest"), &manifest_bytes).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_orchestrator-release"))
+        .current_dir(root)
+        .args([
+            "--module",
+            "orchestrator-hub",
+            "--root",
+            ".",
+            "--from",
+            "v1.0.0-abcdef0",
+            "--version",
+            "v1.0.1-1234567",
+            "--manifest",
+            "manifest",
+            "--manifest-sha256",
+            &hex::encode(Sha256::digest(manifest_bytes)),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "release failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read_link(root.join("orchestrator-hub")).unwrap(),
+        Path::new(package_root)
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(package_root).join(".env")).unwrap(),
+        "HUB_ID=legacy-hub\nHUB_BACKEND_URL=https://example.test\n"
+    );
+    assert!(!root.join(package_root).join("backend").exists());
+}
+
+#[test]
 fn rejects_invalid_packages_before_disrupting_service() {
     for reason in ["digest", "duplicate", "link"] {
         let (status, events, link) = deploy(reason);

@@ -60,7 +60,7 @@ install_package() {
   manifest="$old/release-manifest.json"
   "$release" --unpack --root "$work" --module "$module" --version "$v" \
     --manifest "$manifest" --manifest-sha256 "$(sha "$manifest")"
-  package_dir="$work/$(manifest_package_root "$manifest" "$module")"
+  package_dir="$work/$(manifest_package_root "$old" "$module")"
   [[ -f "$package_dir/.env.template" && -d "$package_dir/bin" && ! -e "$package_dir/backend" ]]
   if [[ "$module" == orchestrator-hub ]]; then
     [[ -f "$package_dir/operations.toml.template" && -x "$package_dir/bin/orchestrator-machine-hub" ]]
