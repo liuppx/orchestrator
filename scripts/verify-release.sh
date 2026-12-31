@@ -15,10 +15,20 @@ work="$(mktemp -d /tmp/orchestrator-check.XXXXXXXX)"
 export HOME="$work"
 backend="$work/orchestrator"
 hub="$work/orchestrator-hub"
+service_config_root() {
+  local directory="$1"
+  if [[ -x "$directory/bin/orchestrator" || -x "$directory/bin/orchestrator-machine-hub" ]]; then
+    printf '%s\n' "$directory"
+  elif [[ -d "$directory/backend" ]]; then
+    printf '%s\n' "$directory/backend"
+  else
+    printf '%s\n' "$directory"
+  fi
+}
 cleanup() {
   local dir
   for dir in "$hub" "$backend"; do
-    if [[ -f "$dir/backend/.env" ]]; then bash "$dir/scripts/starter.sh" stop || return 1; fi
+    if [[ -f "$(service_config_root "$dir")/.env" ]]; then bash "$dir/scripts/starter.sh" stop || return 1; fi
   done
   if [[ -f "$work/db/postmaster.pid" ]]; then pg_ctl -D "$work/db" -m fast -w stop || return 1; fi
   rm -rf "$work"
@@ -26,7 +36,23 @@ cleanup() {
 trap cleanup EXIT
 sha() { openssl dgst -sha256 "$1" | awk '{print $NF}'; }
 version() {
-  jq -er --arg module "$2" '.artifacts[] | select(.service_target.module == $module) | .package_root | split("-service-")[1]' "$1/release-manifest.json"
+  jq -er --arg module "$2" '
+    . as $manifest
+    | $manifest.artifacts[]
+    | select(.service_target.module == $module)
+    | "v" + .version + "-" + ($manifest.source_commit[0:7])
+  ' "$1/release-manifest.json"
+}
+package_root() {
+  local module=$1 version=$2
+  if [[ "$module" == orchestrator-hub ]]; then
+    printf '%s-%s\n' "$module" "$version"
+  else
+    printf '%s-service-%s\n' "$module" "$version"
+  fi
+}
+manifest_package_root() {
+  jq -er --arg module "$2" '.artifacts[] | select(.service_target.module == $module) | .package_root' "$1/release-manifest.json"
 }
 install_package() {
   local module=$1 v manifest
@@ -34,19 +60,27 @@ install_package() {
   manifest="$old/release-manifest.json"
   "$release" --unpack --root "$work" --module "$module" --version "$v" \
     --manifest "$manifest" --manifest-sha256 "$(sha "$manifest")"
-  ln -s "$module-service-$v" "$work/$module"
+  package_dir="$work/$(manifest_package_root "$old" "$module")"
+  [[ -f "$package_dir/.env.template" && -d "$package_dir/bin" && ! -e "$package_dir/backend" ]]
+  if [[ "$module" == orchestrator-hub ]]; then
+    [[ -f "$package_dir/operations.toml.template" && -x "$package_dir/bin/orchestrator-machine-hub" ]]
+  else
+    [[ -x "$package_dir/bin/orchestrator" ]]
+  fi
+  ln -s "$(package_root "$module" "$v")" "$work/$module"
 }
 upgrade_package() {
-  local module=$1 previous next manifest
+  local module=$1 previous next manifest previous_dir
   previous="$(version "$old" "$module")"
   next="$(version "$new" "$module")"
+  previous_dir="$work/$(manifest_package_root "$old" "$module")"
   manifest="$new/release-manifest.json"
   local args=(--root "$work" --module "$module" --from "$previous" --version "$next" --manifest "$manifest")
   if "$release" "${args[@]}" --manifest-sha256 "$(printf '%064d' 0)" 2>/dev/null; then exit 1; fi
   bash "$work/$module/scripts/starter.sh" status
   "$release" "${args[@]}" --manifest-sha256 "$(sha "$manifest")"
-  [[ "$(readlink "$work/$module")" == "$module-service-$next" ]]
-  cmp "$work/$module/backend/.env" "$work/$module-service-$previous/backend/.env"
+  [[ "$(readlink "$work/$module")" == "$(package_root "$module" "$next")" ]]
+  cmp "$(service_config_root "$work/$module")/.env" "$(service_config_root "$previous_dir")/.env"
   bash "$work/$module/scripts/test.sh" --suite smoke
 }
 
@@ -55,11 +89,11 @@ pg_ctl -D "$work/db" -l "$work/db.log" -o "-k $work -p 57748 -c listen_addresses
 dsn="postgresql://postgres@localhost:57748/postgres?host=$work"
 install_package orchestrator
 install_package orchestrator-hub
-[[ ! -e "$backend/backend/bin/orchestrator-machine-hub" && ! -e "$hub/backend/bin/orchestrator" ]]
+[[ ! -e "$backend/bin/orchestrator-machine-hub" && ! -e "$hub/bin/orchestrator" ]]
 port="$(node -e "const s = require('net').createServer(); s.listen(0, '127.0.0.1', () => {console.log(s.address().port); s.close()})")"
 url="http://127.0.0.1:$port"
 admin="$(openssl rand -hex 32)"
-cat > "$backend/backend/.env" <<CONFIG
+cat > "$backend/.env" <<CONFIG
 HUB_BIND_ADDR=127.0.0.1:$port
 HUB_DATABASE_URL=$dsn
 HUB_SESSION_SECRET=$(openssl rand -hex 32)
@@ -71,7 +105,7 @@ CONFIG
 printf 'Authorization: Bearer %s\n' "$admin" | curl --disable -fsS --max-time 5 -H @- \
   -H 'Content-Type: application/json' -d '{"expires_in_seconds":3600}' \
   "$url/api/v1/internal/hubs/smoke/credentials" | jq -er .token > "$work/credential"
-cat > "$hub/backend/.env" <<CONFIG
+cat > "$hub/.env" <<CONFIG
 HUB_ID=smoke
 HUB_BACKEND_URL=$url
 HUB_CREDENTIAL_FILE=$work/credential

@@ -48,7 +48,7 @@ out=$(mktemp -d)
 scripts/package_machine_hub.sh --ref HEAD --source-commit HEAD --version 0.1.4 --output-dir "$out"
 ```
 
-独立包沿用社区命名 `orchestrator-hub-service-v<版本>-<短提交号>.tar.gz`，同目录生成仅含该单元的 `release-manifest.json`。版本号为本地演练示例。单目录参数形式仍适用于本地试构建，默认取 Cargo 包版本。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator-hub`。包内包含 Hub 二进制、发布工具、运行与安装脚本、配置模板和服务模板。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
+独立包沿用社区命名 `orchestrator-hub-v<版本>-<短提交号>.tar.gz`，同目录生成仅含该单元的 `release-manifest.json`。版本号为本地演练示例。单目录参数形式仍适用于本地试构建，默认取 Cargo 包版本。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator-hub`。包内包含 Hub 二进制、发布工具、运行与安装脚本、配置模板和服务模板。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
 
 ### 2.1 从控制台首次接入
 
@@ -67,13 +67,13 @@ journalctl --user -u orchestrator-machine-hub.service -f
 
 macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts/install_machine_hub.sh --foreground 'https://orchestrator.example.com' prod-router-01`。前台方式不安装系统单元。回环地址只适用于控制台与 Hub 在同一机器的本地试验。
 
-脚本在安装目录生成 `backend/.env`，在 `~/.local/state/orchestrator/hub-client/<机器 ID>/` 保留 `credential` 和 `state.sqlite3`。长期凭证默认 90 天过期，请记录安装输出中的到期时间，提前按下节轮换。保留配置和本机目录，重启时使用已有服务或 `scripts/run_machine_hub.sh`。升级时不要重复执行首次安装。
+脚本在安装目录生成 `.env`，在 `~/.local/state/orchestrator/hub-client/<机器 ID>/` 保留 `credential` 和 `state.sqlite3`。长期凭证默认 90 天过期，请记录安装输出中的到期时间，提前按下节轮换。保留配置和本机目录，重启时使用已有服务或 `scripts/run_machine_hub.sh`。升级时不要重复执行首次安装。
 
 **接入异常处理**
 
 - 10 分钟内未兑换的码可以在「添加机器 → 待接入」主动撤销。关闭弹窗后无法再次读取原码。撤销或到期后为同一 ID 重新生成。
 - 报告配置、凭证、服务单元或现有进程冲突时先检查已有安装。不要删除 SQLite 或启动第二个 Hub。安装脚本在发现已有安装时会退出。
-- 若兑换后网络中断或磁盘写入失败，检查控制台机器记录、`credential` 和 `backend/.env`。已登记且凭证缺失时，通过内部管理接口撤销未交付凭证，再按下节手动轮换并恢复配置。若已落盘，仅修复配置或服务单元即可。已兑换的码不能再次使用。
+- 若兑换后网络中断或磁盘写入失败，检查控制台机器记录、`credential` 和 `.env`。已登记且凭证缺失时，通过内部管理接口撤销未交付凭证，再按下节手动轮换并恢复配置。若已落盘，仅修复配置或服务单元即可。已兑换的码不能再次使用。
 - 登记只绑定 ID 和持码者。应通过可信渠道传递接入码，并在开放操作前逐台核对真实主机。发现错误机器时撤销对应机器凭证，撤销未用的接入码不会停用已接入的 Hub。
 
 ### 2.2 手动接入和凭证轮换
@@ -82,7 +82,7 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 每台机器只保留一个服务单元。升级前停止旧 Hub，保留本机的 ID、凭证、SQLite 和 Runtime 目录。不同服务器不能复制同一份身份与状态。为 Hub 使用独立系统账号，避免以 root 常驻。只授予它读取目标发布目录、执行目标模块 starter/health-check，以及运行批准的脚本所需权限。不要给 Hub 通用免密 root shell。
 
-在安装目录的 backend/.env 中填入该机器独有配置。敏感文件只允许服务账号读取：
+在安装目录的 `.env` 中填入该机器独有配置。敏感文件只允许服务账号读取：
 
     HUB_ID=prod-router-01
     HUB_BACKEND_URL=https://orchestrator.example.com
@@ -131,7 +131,7 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 本阶段沿用中心迁移 `0012_machine_enrollment` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
 
-在受管机器的 `backend/.env` 中增加一行并重启该机器上已有的 Hub。
+在受管机器的 `.env` 中增加一行并重启该机器上已有的 Hub。
 
 ```dotenv
 HUB_DISCOVERY_ROOT=/opt/deploy
@@ -139,7 +139,7 @@ HUB_DISCOVERY_ROOT=/opt/deploy
 
 Hub 仅检查该目录的 `router`、`node`、`knowledge`、`warehouse` 四个活动软链接及本机规则里指定的其他 ID。例如 `router` 应指向同目录的 `router-service-v1.2.3-abcdef0`。目标必须包含普通文件 `scripts/starter.sh` 且没有 `.first-install-pending` 标记。部署根目录、版本目录、scripts 目录和启动脚本应由 root 或 Hub 账号拥有，组和其他用户不能有写权限。脚本最大 1 MiB。请仅使用受控发布目录。
 
-只配置根目录时，符合条件的服务以只读候选出现，不执行任何脚本。可以在同一份 `backend/.env` 增加本机规则。下面的示例允许在人工确认后重启 Router，同时为 Warehouse 增加端口观测。
+只配置根目录时，符合条件的服务以只读候选出现，不执行任何脚本。可以在同一份 `.env` 增加本机规则。下面的示例允许在人工确认后重启 Router，同时为 Warehouse 增加端口观测。
 
 ```dotenv
 HUB_DISCOVERY_RULES='[{"id":"router","port":3011,"health_path":"/ready","actions":["restart"]},{"id":"warehouse","port":6065}]'
@@ -171,12 +171,12 @@ HUB_DISCOVERY_RULES='[{"id":"router","unit":"yeying-router-localhost.service","s
 
 ### 3.4 使用显式清单登记服务
 
-在机器本地准备清单。首次安装时复制模板，升级时保留原文件。配置完成后在同一个 Hub 的 `backend/.env` 中设置 `HUB_OPERATIONS_FILE=/etc/orchestrator/operations.toml`。
+在机器本地准备清单。首次安装时复制模板，升级时保留原文件。配置完成后在同一个 Hub 的包根 `.env` 中设置 `HUB_OPERATIONS_FILE=/etc/orchestrator/operations.toml`。
 
     sudo install -d -m 0755 /etc/orchestrator
 
     sudo install -o orchestrator -g orchestrator -m 0600 \
-      /opt/deploy/orchestrator-hub/backend/operations.toml.template \
+      /opt/deploy/orchestrator-hub/operations.toml.template \
       /etc/orchestrator/operations.toml
 
 编辑 /etc/orchestrator/operations.toml，使用正在运行的服务目录和实际版本目录：
@@ -241,7 +241,7 @@ sudo systemctl status orchestrator-machine-hub.service
 
 Linux 的同机互斥使用宿主机网络命名空间中的固定抽象 Unix 套接字，不开放 TCP 端口。macOS 使用 `/tmp/com.yeying.orchestrator.machine-hub.lock`。第二个进程即使更换 ID 和状态库也会退出。运行中不要删除锁文件、隔离网络命名空间或另起一份 `--once`。配置变化后重启现有服务即可。旧版进程只认识 SQLite 锁，升级前务必停止旧进程。
 
-Hub 从安装目录的 `backend/.env` 读取 HUB_ID、Backend URL 和凭证路径。将配置文件限制为 root 和 Hub 服务账号可读，确认服务账号能读取配置、清单和 SQLite 目录后再启用。systemd 日志只记录 Hub 生命周期和命令摘要。服务脚本输出被丢弃，不会上传到控制台。
+Hub 从安装目录根目录的 `.env` 读取 HUB_ID、Backend URL 和凭证路径。将配置文件限制为 root 和 Hub 服务账号可读，确认服务账号能读取配置、清单和 SQLite 目录后再启用。systemd 日志只记录 Hub 生命周期和命令摘要。服务脚本输出被丢弃，不会上传到控制台。
 
 值班时先查看 Backend 执行记录中的操作名、完成状态、错误码和任务退出码，再按模块的本地日志位置排查。结果为 unknown 时，检查 Hub 网络、进程和本地 SQLite，避免盲目重试发布或其他可能已经产生副作用的操作。结果为 expired 时表示 Hub 未在命令期限内接收操作。
 

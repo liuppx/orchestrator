@@ -44,6 +44,22 @@ fn regular(path: &Path) -> Result<fs::File> {
     Ok(fs::File::open(path)?)
 }
 
+fn service_unit(module: &str) -> String {
+    if module == "orchestrator-hub" {
+        "orchestrator-hub".to_owned()
+    } else {
+        format!("{module}-service")
+    }
+}
+
+fn package_root(module: &str, version: &str) -> String {
+    if module == "orchestrator-hub" {
+        format!("{module}-{version}")
+    } else {
+        format!("{module}-service-{version}")
+    }
+}
+
 fn extract(reader: impl Read, name: &str, stage: &Path) -> Result<()> {
     let mut archive = tar::Archive::new(GzDecoder::new(reader));
     for entry in archive.entries()? {
@@ -81,6 +97,7 @@ fn extract(reader: impl Read, name: &str, stage: &Path) -> Result<()> {
         );
     }
     for file in [
+        ".env",
         "backend/.env",
         "config.yaml",
         "config.gateway.yaml",
@@ -117,7 +134,7 @@ impl Release {
                 && regex::Regex::new("^[0-9a-f]{40}$")?.is_match(commit),
             "wrong release source"
         );
-        let unit = format!("{}-service", self.module);
+        let unit = service_unit(&self.module);
         let mut artifacts = m["artifacts"]
             .as_array()
             .context("missing artifacts")?
@@ -150,14 +167,36 @@ impl Release {
             "package digest mismatch"
         );
         snapshot.rewind()?;
-        extract(snapshot, name, stage)
+        extract(snapshot, name, stage)?;
+        if self.module == "orchestrator" || self.module == "orchestrator-hub" {
+            let root = stage.join(name);
+            let service_binary = if self.module == "orchestrator" {
+                "bin/orchestrator"
+            } else {
+                "bin/orchestrator-machine-hub"
+            };
+            ensure!(
+                root.join(".env.template").is_file()
+                    && root.join("bin/orchestrator-release").is_file()
+                    && root.join(service_binary).is_file()
+                    && !root.join("backend").exists(),
+                "Orchestrator service package must use the flat package layout"
+            );
+            if self.module == "orchestrator-hub" {
+                ensure!(
+                    root.join("operations.toml.template").is_file(),
+                    "Machine Hub package is missing operations.toml.template"
+                );
+            }
+        }
+        Ok(())
     }
 
     fn apply(&self, history: &mut fs::File) -> Result<u8> {
         let pattern = regex::Regex::new(r"^v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7}$")?;
         ensure!(pattern.is_match(&self.version), "expected vX.Y.Z-abcdef0");
         let link = self.root.join(&self.module);
-        let name = format!("{}-service-{}", self.module, self.version);
+        let name = package_root(&self.module, &self.version);
         let target = self.root.join(&name);
         ensure!(
             !target.try_exists()? && !target.is_symlink(),
@@ -179,7 +218,17 @@ impl Release {
             pattern.is_match(from) && self.version != *from,
             "invalid or unchanged current version"
         );
-        let current = self.root.join(format!("{}-service-{from}", self.module));
+        let current_name = package_root(&self.module, from);
+        // Hub releases before the flat package layout used the
+        // `orchestrator-hub-service-*` root. Accept that active release once so
+        // the first flat-package upgrade can carry its configuration forward.
+        let current = if self.root.join(&current_name).exists() {
+            self.root.join(&current_name)
+        } else if self.module == "orchestrator-hub" {
+            self.root.join(format!("orchestrator-hub-service-{from}"))
+        } else {
+            self.root.join(&current_name)
+        };
         ensure!(
             link.is_symlink()
                 && link.canonicalize()? == current

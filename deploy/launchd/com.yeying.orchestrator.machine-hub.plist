@@ -9,7 +9,7 @@
 		<string>__REPO_ROOT__/scripts/run_machine_hub.sh</string>
 	</array>
 	<key>WorkingDirectory</key>
-	<string>__REPO_ROOT__/backend</string>
+	<string>__REPO_ROOT__</string>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>

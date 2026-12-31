@@ -10,7 +10,7 @@ output=""
 result=0
 items=""
 version=source
-if [[ -f "$root/backend/version" ]]; then read -r version < "$root/backend/version"; fi
+if [[ -f "$service_root/version" ]]; then read -r version < "$service_root/version"; fi
 
 invalid() { echo "$1" >&2; exit 2; }
 require_tool() { command -v "$1" >/dev/null || { echo "$1 is required" >&2; exit 3; }; }
