@@ -1,4 +1,5 @@
 use super::*;
+mod cron_reports;
 pub(super) mod enrollment;
 mod observations;
 pub(super) use enrollment::managed;
@@ -263,7 +264,7 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             .bind(b)
             .execute(&mut *c)
             .await?;
-            json!({"protocol_version":"1.0","server_time":now,"heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,"supports_cron_observation":true})
+            json!({"protocol_version":"1.0","server_time":now,"heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,"supports_cron_observation":true,"supports_cron_history":true})
         }
         ["inventory"] => {
             distinct(&b["instances"], "instance_id")?;
@@ -318,6 +319,14 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             .execute(&mut *c)
             .await?;
             for i in list(&b["instances"]) {
+                if let Some(obs) = i.get("cron_observation") {
+                    let unchanged = list(&hub["inventory_json"]["instances"]).iter().any(|old| {
+                        old["instance_id"] == i["instance_id"] && old["cron_observation"] == *obs
+                    });
+                    if !unchanged {
+                        cron_reports::record(c, h, i).await?;
+                    }
+                }
                 q(
                     "UPDATE agent_instances SET name=coalesce($4::jsonb->> 'display_name', name),
                      kind=coalesce($4::jsonb->> 'workload_type', kind), port=coalesce(($4::jsonb->>
@@ -979,6 +988,15 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
     let can_manage_adoption = enrollment::can_manage_service_adoption(a, wallet, h);
     let has_machine_access = operators.iter().any(|x| x == h);
     let is_adopter = adopters.iter().any(|x| x == h);
+    if p[2] == "cron-reports" {
+        check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
+        let instance = r
+            .query
+            .get("instance_id")
+            .map(String::as_str)
+            .unwrap_or_default();
+        return cron_reports::history(pg, h, instance).await;
+    }
     if p[2] == "resources" {
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
         return observations::history(pg, h).await;

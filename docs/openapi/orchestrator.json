@@ -4362,6 +4362,79 @@
           }
         ]
       }
+    },
+    "/api/v1/public/machines/{hub_id}/cron-reports": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Latest 30 external cron reports for a machine and job",
+        "operationId": "public_machine_cron_reports",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
+          },
+          {
+            "name": "instance_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^cron[.][A-Za-z0-9_-]{1,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "items": {
+                    "$ref": "#/components/schemas/CronReport"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Machine unavailable or not authorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -7544,32 +7617,13 @@
             "additionalProperties": false,
             "properties": {
               "report": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "status",
-                  "updated_at"
-                ],
-                "properties": {
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "succeeded",
-                      "failed",
-                      "needs_attention",
-                      "skipped",
-                      "running"
-                    ]
-                  },
-                  "updated_at": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "exit_code": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 255
-                  }
+                "$ref": "#/components/schemas/HubCronReportV1"
+              },
+              "previous": {
+                "type": "array",
+                "maxItems": 7,
+                "items": {
+                  "$ref": "#/components/schemas/HubCronReportV1"
                 }
               }
             }
@@ -8455,33 +8509,7 @@
             "additionalProperties": false,
             "properties": {
               "report": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "status",
-                  "updated_at"
-                ],
-                "properties": {
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "succeeded",
-                      "failed",
-                      "needs_attention",
-                      "skipped",
-                      "running"
-                    ]
-                  },
-                  "updated_at": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "exit_code": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 255
-                  }
-                }
+                "$ref": "#/components/schemas/CronReport"
               }
             }
           },
@@ -9825,6 +9853,116 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "CronReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "updated_at"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "needs_attention",
+              "skipped",
+              "running"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exit_code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 31536000
+          },
+          "blocked_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "unresolved_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "diagnosis": {
+            "type": "string",
+            "enum": [
+              "upstream_fetch_failed",
+              "verification_blocked",
+              "unresolved",
+              "nonzero_exit"
+            ]
+          }
+        }
+      },
+      "HubCronReportV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "updated_at"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "needs_attention",
+              "skipped",
+              "running"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exit_code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 31536000
+          },
+          "blocked_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "unresolved_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "diagnosis": {
+            "type": "string",
+            "enum": [
+              "upstream_fetch_failed",
+              "verification_blocked",
+              "unresolved",
+              "nonzero_exit"
+            ]
+          },
+          "run_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         }
       }

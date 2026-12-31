@@ -1,6 +1,13 @@
 //! Backend transport, heartbeat, inventory and synchronization loop.
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) enum CronSupport {
+    None,
+    Latest,
+    History,
+}
+
 impl Client {
     pub(super) fn token(&self) -> A<String> {
         private(&self.credential)?;
@@ -32,7 +39,7 @@ impl Client {
         );
         Ok(resp)
     }
-    pub(super) async fn heartbeat(&self) -> A<bool> {
+    pub(super) async fn heartbeat(&self) -> A<CronSupport> {
         let host = sysinfo::System::host_name()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "local".into());
@@ -56,7 +63,13 @@ impl Client {
             }),
         )
         .await?;
-        Ok(reply["supports_cron_observation"] == true)
+        Ok(if reply["supports_cron_history"] == true {
+            CronSupport::History
+        } else if reply["supports_cron_observation"] == true {
+            CronSupport::Latest
+        } else {
+            CronSupport::None
+        })
     }
     pub(super) fn operations(&self) -> A<&operations::Operations> {
         self.ops
@@ -86,7 +99,7 @@ impl Client {
         }
         Ok(items)
     }
-    async fn inventory(&self, db: &mut Conn, include_cron: bool) -> A<()> {
+    async fn inventory(&self, db: &mut Conn, include_cron: CronSupport) -> A<()> {
         let rev = meta(db, "inventory_revision").await?.parse::<i32>()? + 1;
         let mut items = self.items()?;
         if let Some(ops) = &self.ops {
@@ -95,8 +108,17 @@ impl Client {
         if let Some(source) = &self.discovery {
             source.inventory(db, &mut items).await?;
             // External schedules are inventory-only. Never expose them to self.schedules().
-            if include_cron {
-                items.extend(source.cron_items());
+            if !matches!(include_cron, CronSupport::None) {
+                items.extend(source.cron_items().map(|mut item| {
+                    if matches!(include_cron, CronSupport::Latest) {
+                        let obs = &mut item["cron_observation"];
+                        if let Some(report) = obs.get_mut("report") {
+                            *report = select(report, "status updated_at exit_code");
+                        }
+                        obs.as_object_mut().unwrap().remove("previous");
+                    }
+                    item
+                }));
             }
         }
         let body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":items});

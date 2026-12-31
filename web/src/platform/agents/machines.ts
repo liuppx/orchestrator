@@ -24,13 +24,29 @@ export type Workload = {
   observed_at: string
   capabilities: MachineOperation[]
   schedule: InstanceSchedule | null
-  cron_observation?: {
-    report?: {
-      status: 'succeeded' | 'failed' | 'needs_attention' | 'skipped' | 'running'
-      updated_at: string
-      exit_code?: number
-    }
-  }
+  cron_observation?: { report?: CronReport }
+}
+
+export type CronReport = {
+  status: 'succeeded' | 'failed' | 'needs_attention' | 'skipped' | 'running'
+  updated_at: string
+  exit_code?: number
+  duration_seconds?: number
+  blocked_count?: number
+  unresolved_count?: number
+  diagnosis?: 'upstream_fetch_failed' | 'nonzero_exit' | 'verification_blocked' | 'unresolved'
+}
+
+export function useCronReports(wallet: string | null, hub: string, instance: string, expanded: boolean) {
+  return useQuery({
+    queryKey: ['machine-cron-reports', wallet, hub, instance],
+    queryFn: () => api<CronReport[]>('/api/v1/public/machines/' + encodeURIComponent(hub)
+      + '/cron-reports?instance_id=' + encodeURIComponent(instance)),
+    enabled: Boolean(wallet && expanded),
+    refetchInterval: expanded ? 30_000 : false,
+    retry: false,
+  })
+
 }
 
 export type ResourcePoint = {

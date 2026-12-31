@@ -1016,6 +1016,9 @@
           "format": "date-time",
           "title": "Server Time",
           "type": "string"
+        },
+        "supports_cron_history": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1911,32 +1914,13 @@
           "additionalProperties": false,
           "properties": {
             "report": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "status",
-                "updated_at"
-              ],
-              "properties": {
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "succeeded",
-                    "failed",
-                    "needs_attention",
-                    "skipped",
-                    "running"
-                  ]
-                },
-                "updated_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "exit_code": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 255
-                }
+              "$ref": "#/$defs/HubCronReportV1"
+            },
+            "previous": {
+              "type": "array",
+              "maxItems": 7,
+              "items": {
+                "$ref": "#/$defs/HubCronReportV1"
               }
             }
           }
@@ -2399,6 +2383,116 @@
       ],
       "title": "RuntimeObservedState",
       "type": "string"
+    },
+    "CronReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "updated_at"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "needs_attention",
+            "skipped",
+            "running"
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "exit_code": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "duration_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 31536000
+        },
+        "blocked_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "unresolved_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "diagnosis": {
+          "type": "string",
+          "enum": [
+            "upstream_fetch_failed",
+            "verification_blocked",
+            "unresolved",
+            "nonzero_exit"
+          ]
+        }
+      }
+    },
+    "HubCronReportV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "updated_at"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "needs_attention",
+            "skipped",
+            "running"
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "exit_code": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "duration_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 31536000
+        },
+        "blocked_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "unresolved_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "diagnosis": {
+          "type": "string",
+          "enum": [
+            "upstream_fetch_failed",
+            "verification_blocked",
+            "unresolved",
+            "nonzero_exit"
+          ]
+        },
+        "run_key": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

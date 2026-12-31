@@ -18,7 +18,7 @@
 
 ## 1. 部署 Backend 和配置机器授权
 
-从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0012_machine_enrollment`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
+从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0013_cron_reports`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
 
 Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中配置非默认的高熵 `HUB_SESSION_SECRET`，并按需要配置以下授权。
 
@@ -129,7 +129,7 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 ### 3.1 发现活动版本目录
 
-本阶段沿用中心迁移 `0012_machine_enrollment` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
+本阶段沿用中心迁移 `0013_cron_reports` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
 
 在受管机器的 `.env` 中增加一行并重启该机器上已有的 Hub。
 
@@ -221,7 +221,11 @@ HUB_CRON_RULES='[{"file":"daily-check","name":"每日巡检","timezone":"Asia/Sh
 - `status_json` 读取最大 256 KiB 的 JSON 顶层 `status`。支持成功、失败、运行中、跳过和 `needs-attention` 等状态。
 - `exit_log` 读取最后 8 KiB，末行须完整并以独立字段 `exit=N` 结束，N 范围为 0 到 255。
 
-控制台显示报告文件的修改时间和归一化结果。不能识别时显示暂无报告。Hub 不上传命令、环境变量、路径或日志正文，也不会为这些任务开放立即执行、启停和补跑。升级时，Backend 通过心跳声明支持该字段后，Hub 才会提交外部计划。
+在“机器运维 → 任务 → 执行历史”查看每项任务最近 30 条已采集报告。按需加载历史，时间按浏览器所在时区显示。普通文件采用修改时间，结构化日志采用结束时间。JSON 提供 `run_id` 或 `run` 时，Hub 只上传其摘要用于去重，并提取有效的 `duration_seconds` 和检查项阻塞、原因待查数量。覆盖写入的报告只能从首次观测开始积累，轮询之间被覆盖的记录可能缺失。
+
+对于含时区的 `start action=run`、`finish action=run exit=N` 日志，Hub 可在 8 KiB 窗口内匹配耗时，最多补报 7 条先前结果。可在 `exit_log` 的 `report` 中加入 `"receipt":{"path":"/var/lib/catalog/latest.json","uid":1001}`。将 UID 替换为实际报告所有者。只有非演练失败回执与最新运行结束时间完全一致时，才显示已识别的上游拉取失败。其他非零退出码保留通用提示，需继续查阅本机报告。
+
+控制台显示归一化结果。不能识别时显示暂无报告。Hub 不上传命令、环境变量、路径或日志正文，也不会为这些任务开放立即执行、启停和补跑。升级时，Backend 通过心跳声明支持该字段后，Hub 才会提交外部计划。
 
 在已配置的 Hub 包根执行 `bin/orchestrator-machine-hub --check` 可预览将要上报的只读任务。核对后重启 Hub，在“机器运维”中查看。不要再把同一计划登记为 Hub 执行的任务。
 

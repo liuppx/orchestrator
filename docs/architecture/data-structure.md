@@ -42,6 +42,8 @@ OpenClaw profile 位于 `$HOME/.openclaw-hub-<instance-id>/`。删除实例时�
 
 Hub 将已确认的服务指纹写入本机 SQLite 的 `hub_client_meta`，键为 `discovered.<id>`。解除纳管或发现指纹变化时将原值清空。中心 PostgreSQL 沿用机器清单、命令、事件和审计表，控制台展示 `management`、`service_source` 和 `permitted_actions`。内部指纹和运行实例摘要只参与确认校验。
 
+[迁移 0013](../../backend/sql/0013_cron_reports.sql) 增加 `machine_cron_reports`。按机器、任务和报告标识去重，无运行标识时使用报告更新时间生成标识。每个任务保留最近 30 条。写入与清单在同一事务内完成，删除机器时级联删除。报告只保存归一化状态、时间、耗时、退出码、分类和计数。查询沿用该机器的钱包访问权限。回退到只支持 0012 的 Backend 前需恢复对应备份，旧版本不能直接读取更高的迁移版本。
+
 [迁移 0012](../../backend/sql/0012_machine_enrollment.sql) 增加 `machine_hub_enrollments`。每个 Hub ID 有一条当前接入记录，保存签发钱包、接入请求 ID、接入码摘要、过期时间和撤销或兑换时间。兑换或撤销后清空摘要。过期或撤销后再次签发会替换当前记录，历史操作留在 `audit_events`。兑换成功时关联新建的机器，授权查询使用该关联和签发钱包。删除机器时级联删除已绑定记录。
 
 [迁移 0011](../../backend/sql/0011_machine_observations.sql) 增加独立的清单接收时间 `machine_hubs.inventory_received_at` 和运维命令确认版本 `machine_hub_commands.target_revision`。旧机器等待新清单后恢复写操作。心跳的资源快照位于 `metadata_json.resources`，`machine_resource_samples` 只保留时间、机器关联和三种使用率。每台机器同一分钟只保留最新采样。查询返回当前分钟及之前 59 分钟，新采样写入时清理本机窗口外数据。机器长期离线时，旧点保留到下次采样或删除机器，查询仍隐藏过期点。

@@ -158,6 +158,13 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
                 "instance_id workload_type display_name runtime_version deploy_version
                 port observed_state observed_at probe schedule cron_observation service_source service_unit management permitted_actions uptime_seconds",
             );
+            if let Some(observation) = w.get_mut("cron_observation") {
+                let mut summary = json!({});
+                if let Some(report) = observation.get("report") {
+                    summary["report"] = select(report,"status updated_at exit_code duration_seconds blocked_count unresolved_count diagnosis");
+                }
+                *observation = summary;
+            }
             if w["display_name"].is_null() {
                 w["display_name"] = w["instance_id"].clone();
             }

@@ -8,6 +8,7 @@ import { isActive, useMachineOperations, useMachines } from '../../platform/agen
 import type { Machine, MachineEvent, MachineOperation, Workload } from '../../platform/agents/machines'
 import { usePlatformSession } from '../../platform/auth/queries'
 import { scheduleLabel } from '../../platform/core/schedule'
+import { CronHistory } from './cron-history'
 import { MachineEnrollment } from './machine-enrollment'
 import { ResourceStrip } from './machine-resources'
 import './machines.css'
@@ -71,17 +72,6 @@ function observed(item: Workload) {
   if (item.observed_state === 'running') return item.probe === 'http' ? 'HTTP 就绪' : '端口可达'
   if (item.observed_state === 'stopped') return '端口未通'
   return '未探测'
-}
-
-function CronReport({ item }: { item: Workload }) {
-  const report = item.cron_observation?.report
-  if (!report) return <p>尚无可核实的执行报告</p>
-  const status = { succeeded: '成功', failed: '失败', needs_attention: '需关注', skipped: '跳过', running: '执行中' }
-  const failed = report.status === 'failed' || report.status === 'needs_attention'
-  return <p className={failed ? 'machine-failure' : undefined}>
-    最近报告 · {status[report.status]}{report.exit_code != null && ' · 退出码 ' + report.exit_code}
-    {' · 更新于 '}{time.format(new Date(report.updated_at))}
-  </p>
 }
 
 function ActivityResult({ event }: { event: MachineEvent }) {
@@ -198,7 +188,7 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
                     </Badge>
                   </div>
                   <p>{detail} · {kind !== 'task' && item.probe && item.probe !== 'none' ? '探测于 ' : '观测于 '}{time.format(new Date(item.observed_at))}</p>
-                  {item.cron_observation && <CronReport item={item} />}
+                  {item.cron_observation && <CronHistory wallet={wallet} hub={machine.id} item={item} />}
                   {kind === 'candidate' && <p className="machine-permissions">纳管后允许　{permissions(item)}</p>}
                   {!outdated && expired && <p className="machine-failure">观测已过期，等待 Hub 更新后再操作。</p>}
                   {item.deploy_version && item.deploy_version !== item.runtime_version && <p>待部署 {item.deploy_version}</p>}
