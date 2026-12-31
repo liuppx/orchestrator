@@ -18,7 +18,7 @@ package_make_root orchestrator-service
 export ORCHESTRATOR_BACKEND_VERSION="v$PACKAGE_UNIT_VERSION-$PACKAGE_SHORT_COMMIT"
 package_make_root orchestrator-hub-service
 export ORCHESTRATOR_HUB_VERSION="v$PACKAGE_UNIT_VERSION-$PACKAGE_SHORT_COMMIT"
-cargo build --workspace --locked --release --bins --target-dir target
+package_build_bins --workspace
 package_service hub "$PACKAGE_DIR" "$PACKAGE_COMMIT" target/release
 package_finish_artifact service orchestrator-hub
 

@@ -1,3 +1,31 @@
+# Linux releases must run on the Ubuntu 22.04 deployment baseline. Rust uses
+# weak probes for these optional glibc 2.39 functions. Keep them unresolved
+# even on newer builders so std::process takes its normal posix_spawn fallback.
+package_build_bins() (
+  if [[ "$(rustc -vV)" == *"host: x86_64-unknown-linux-gnu"* ]]; then
+    local flags="-Clink-arg=-Wl,--wrap=pidfd_spawnp,--wrap=pidfd_getpid"
+    if [[ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]]; then
+      export CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS"$'\x1f'"$flags"
+    else
+      export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$flags"
+    fi
+  fi
+  cargo build --locked --release --bins --target-dir target "$@"
+)
+
+package_check_glibc() {
+  local file=$1 versions
+  [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || return 0
+  versions=$(LC_ALL=C readelf --version-info "$file") || package_fail "cannot inspect $file with readelf"
+  if ! awk '/Name: GLIBC_[0-9]/ {
+      sub(/.*Name: GLIBC_/, "")
+      split($1, v, ".")
+      if (v[1]+0 > 2 || (v[1]+0 == 2 && v[2]+0 > 35)) exit 1
+    }' <<< "$versions"; then
+    package_fail "$file requires a newer glibc than 2.35. Build on an Ubuntu 22.04 compatible toolchain."
+  fi
+}
+
 # Export tracked files only. A clean checkout may still contain credentials,
 # SQLite journals, schedules and local workspaces.
 package_service() {
@@ -29,6 +57,9 @@ package_service() {
     git show "$commit:hub/operations.toml.template" > "$root/operations.toml.template"
   fi
   printf 'v%s-%s\n' "$PACKAGE_UNIT_VERSION" "$PACKAGE_SHORT_COMMIT" > "$root/version"
-  for name in "${bins[@]}"; do install -m 0755 "$binaries/$name" "$root/bin/$name"; done
+  for name in "${bins[@]}"; do
+    package_check_glibc "$binaries/$name"
+    install -m 0755 "$binaries/$name" "$root/bin/$name"
+  done
   find "$root/scripts" -type f -name '*.sh' -exec chmod 0755 {} +
 }

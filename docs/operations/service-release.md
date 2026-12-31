@@ -12,6 +12,10 @@
 
 ## 构建和验证
 
+Linux x86_64 发布以 Ubuntu 22.04 的 glibc 2.35 为运行基线。构建机需要 binutils 的 `readelf`。打包时逐个检查二进制的 GLIBC 版本依赖，发现更高要求会中止发布。优先使用与生产相同的发行版和架构构建。已发布的归档若在 `prepare` 阶段报 GLIBC 版本缺失，保留当前服务，使用相同标签在兼容的构建机重建并重新校验清单。
+
+由 systemd 托管时，单元的 `WorkingDirectory` 使用对应活动链接，`ExecStart` 从该链接调用 `scripts/starter.sh start`。使用 `Type=forking` 时，`PIDFile` 指向服务的外置 PID 文件。配置 Deployer 的 `UPGRADE_SYSTEMD_UNITS` 和 `FILE_VERIFY="sha256sum"` 后，由 Deployer 调用 systemctl 完成切换。以下直接使用发布工具停止和启动进程的示例适用于脚本独立管理的服务。
+
 从干净的已提交源码构建，构建机系统、CPU 和运行库需与部署机一致。两次构建的本地演练可在没有常驻 Hub 的非 root 测试机执行。安装 Rust、C 工具链、Node.js、npm、jq、tar、curl、openssl、PostgreSQL 命令行工具和服务端工具。
 
 ```bash
