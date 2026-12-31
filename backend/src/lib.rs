@@ -126,10 +126,12 @@ impl App {
         {
             vars.insert("HUB_SESSION_SECRET".into(), random(48));
             vars.remove("HUB_MACHINE_OPERATORS");
+            vars.remove("HUB_MACHINE_ADOPTERS");
             vars.remove("HUB_ENROLLMENT_ADMINS");
         }
         for k in [
             "HUB_MACHINE_OPERATORS",
+            "HUB_MACHINE_ADOPTERS",
             "HUB_COMMAND_ENCRYPTION_KEYS",
             "HUB_RUNTIME_NODE_TOKENS",
         ] {
@@ -139,6 +141,21 @@ impl App {
                     "invalid {k}"
                 );
             }
+        }
+        if let Some(value) = vars.get("HUB_MACHINE_ADOPTERS").filter(|s| !s.is_empty()) {
+            let adopters: HashMap<String, Vec<String>> = serde_json::from_str(value)
+                .map_err(|_| anyhow::anyhow!("invalid HUB_MACHINE_ADOPTERS"))?;
+            anyhow::ensure!(
+                adopters.iter().all(|(hub, wallets)| {
+                    valid_id(hub)
+                        && wallets.iter().all(|wallet| {
+                            wallet.len() == 42
+                                && wallet.starts_with("0x")
+                                && wallet[2..].bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                }),
+                "invalid HUB_MACHINE_ADOPTERS"
+            );
         }
         if let Some(value) = vars.get("HUB_ENROLLMENT_ADMINS").filter(|s| !s.is_empty()) {
             let admins = serde_json::from_str::<Vec<String>>(value)
@@ -183,6 +200,15 @@ impl App {
     }
     fn operators(&self, wallet: &str) -> Vec<String> {
         self.map("HUB_MACHINE_OPERATORS")
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, v)| list(v).iter().any(|w| text(w).eq_ignore_ascii_case(wallet)))
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+    fn adopters(&self, wallet: &str) -> Vec<String> {
+        self.map("HUB_MACHINE_ADOPTERS")
             .as_object()
             .into_iter()
             .flatten()

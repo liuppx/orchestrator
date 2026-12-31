@@ -474,9 +474,9 @@ pub(super) async fn issue(
     validate_command(b)?;
     if matches!(op, "adopt_service" | "unmanage_service") {
         check(
-            confirmation.is_some() && enrollment::admin(a, actor),
+            confirmation.is_some() && enrollment::can_manage_service_adoption(a, actor, h),
             403,
-            "需要机器接入管理员确认纳管变更",
+            "当前钱包无权确认该机器的服务纳管变更",
         )?;
     }
     let payload = if op == "create_instance" {
@@ -938,8 +938,13 @@ async fn events(c: &mut PgConnection, h: &str, b: &V) -> Result<V> {
 pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Response> {
     let a = &r.app;
     let pg = a.pg()?;
-    let ids = managed(a, wallet).await?;
+    let operators = managed(a, wallet).await?;
+    let adopters = a.adopters(wallet);
     if p.len() == 1 {
+        let mut ids = operators.clone();
+        ids.extend(adopters.iter().cloned());
+        ids.sort();
+        ids.dedup();
         let rows: Vec<V> =
             scalar("SELECT to_jsonb(h) FROM machine_hubs h WHERE id=ANY($1) ORDER BY id")
                 .bind(ids)
@@ -947,16 +952,27 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                 .await?;
         let items = rows
             .iter()
-            .map(|row| observations::machine(a, row, enrollment::admin(a, wallet)))
+            .map(|row| {
+                observations::machine(
+                    a,
+                    row,
+                    enrollment::can_manage_service_adoption(a, wallet, text(&row["id"])),
+                    operators.iter().any(|id| id == text(&row["id"])),
+                )
+            })
             .collect();
         return Ok(response(V::Array(items)));
     }
     let h = p[1];
-    check(ids.iter().any(|x| x == h), 404, "机器不存在或未授权")?;
+    let can_manage_adoption = enrollment::can_manage_service_adoption(a, wallet, h);
+    let has_machine_access = operators.iter().any(|x| x == h);
+    let is_adopter = adopters.iter().any(|x| x == h);
     if p[2] == "resources" {
+        check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
         return observations::history(pg, h).await;
     }
     if p[2] == "activity" {
+        check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
         let rows: Vec<V> = scalar(
             "WITH runs AS (
                 SELECT DISTINCT ON (payload->>'run_id') payload
@@ -989,6 +1005,16 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
         return Ok(response(json!(rows)));
     }
     let b = &r.body;
+    let op = text(&b["operation"]);
+    if matches!(op, "adopt_service" | "unmanage_service") {
+        check(
+            can_manage_adoption && (has_machine_access || is_adopter),
+            403,
+            "当前钱包无权确认该机器的服务纳管变更",
+        )?;
+    } else {
+        check(has_machine_access, 404, "机器不存在或未授权")?;
+    }
     let uuid = text(&b["request_id"]);
     let mut req = json!({
         "target_instance_id": b["target_instance_id"],

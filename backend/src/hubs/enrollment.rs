@@ -7,6 +7,10 @@ pub(super) fn admin(a: &App, wallet: &str) -> bool {
         .any(|w| text(w).eq_ignore_ascii_case(wallet))
 }
 
+pub(crate) fn can_manage_service_adoption(a: &App, wallet: &str, hub: &str) -> bool {
+    admin(a, wallet) || a.adopters(wallet).iter().any(|id| id == hub)
+}
+
 // An explicit machine policy (including an empty list) always overrides creator access.
 fn eligible(a: &App, wallet: &str, hub: &str) -> bool {
     admin(a, wallet)
@@ -219,6 +223,25 @@ mod tests {
         assert!(eligible(&a, WALLET, "unused"));
         assert!(!eligible(&a, WALLET, "locked"));
         assert!(!eligible(&a, "other", "unused"));
+        vars.insert(
+            "HUB_MACHINE_ADOPTERS".into(),
+            json!({"machine-01":[WALLET]}).to_string(),
+        );
+        vars.insert("HUB_ENROLLMENT_ADMINS".into(), "[]".into());
+        let a = create(&vars);
+        assert!(can_manage_service_adoption(&a, WALLET, "machine-01"));
+        assert!(!can_manage_service_adoption(&a, WALLET, "machine-02"));
+        assert!(!can_manage_service_adoption(&a, "other", "machine-01"));
+        for invalid in [
+            "[]",
+            r#"{"machine-01":"wallet"}"#,
+            r#"{"machine-01":["wallet"]}"#,
+            r#"{"bad id":["0x1234567890123456789012345678901234567890"]}"#,
+        ] {
+            let mut vars = vars.clone();
+            vars.insert("HUB_MACHINE_ADOPTERS".into(), invalid.into());
+            assert!(App::new(vars, PathBuf::new()).is_err());
+        }
         for bad in [
             "http://server.example",
             "https://user@example.org",

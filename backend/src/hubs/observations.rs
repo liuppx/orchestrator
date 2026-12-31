@@ -129,7 +129,7 @@ pub(super) async fn history(pg: &PgPool, h: &str) -> Result<Response> {
     Ok(response(json!(points)))
 }
 
-pub(super) fn machine(a: &App, row: &V, admin: bool) -> V {
+pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: bool) -> V {
     let meta = &row["metadata_json"];
     let adapter = list(&meta["adapters"])
         .iter()
@@ -166,7 +166,11 @@ pub(super) fn machine(a: &App, row: &V, admin: bool) -> V {
                     .filter(|op| {
                         adapter.is_some_and(|ad| list(&ad["capabilities"]).contains(op))
                             && allowed(i, text(op))
-                            && (admin || !matches!(text(op), "adopt_service" | "unmanage_service"))
+                            && if matches!(text(op), "adopt_service" | "unmanage_service") {
+                                can_manage_adoption
+                            } else {
+                                operator
+                            }
                             && matches!(
                                 text(op),
                                 "adopt_service"
