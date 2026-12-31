@@ -1,4 +1,5 @@
-//! The same backend/.env format is used by both separately installed services.
+//! The same dotenv format is used by the source tree and the separately
+//! installed Backend and Machine Hub service packages.
 use serde_json::Value as V;
 use std::{
     collections::HashMap,
@@ -74,16 +75,29 @@ pub enum Service {
 
 pub fn load_config(release: Option<Service>) -> anyhow::Result<(HashMap<String, String>, PathBuf)> {
     let cwd = env::current_dir()?;
-    let root = if cwd.join("backend").is_dir() {
-        cwd
+    let (root, path) = if cwd.join("backend").is_dir() {
+        (cwd.clone(), cwd.join("backend/.env"))
+    } else if cwd.join(".env").exists() || cwd.join(".env.template").exists() {
+        // Running from the source backend directory should still resolve
+        // relative runtime paths from the repository root. A flat release
+        // package keeps its state relative to the package root.
+        if cwd.file_name().and_then(|name| name.to_str()) == Some("backend")
+            && cwd
+                .parent()
+                .is_some_and(|parent| parent.join("backend").is_dir())
+        {
+            (cwd.parent().unwrap().to_owned(), cwd.join(".env"))
+        } else {
+            (cwd.clone(), cwd.join(".env"))
+        }
     } else {
-        cwd.parent().unwrap_or(&cwd).to_owned()
+        let root = cwd.parent().unwrap_or(&cwd).to_owned();
+        (root.clone(), root.join("backend/.env"))
     };
-    let path = root.join("backend/.env");
     let mut vars = HashMap::new();
     if path.exists() {
         for item in dotenvy::from_path_iter(&path)? {
-            let (k, v) = item.map_err(|_| anyhow::anyhow!("invalid backend/.env"))?;
+            let (k, v) = item.map_err(|_| anyhow::anyhow!("invalid service .env"))?;
             vars.insert(k, v);
         }
     }
@@ -93,7 +107,11 @@ pub fn load_config(release: Option<Service>) -> anyhow::Result<(HashMap<String, 
             .any(|p| k.starts_with(p))
     }));
     if let Some(service) = release {
-        anyhow::ensure!(path.is_file(), "backend/.env is required");
+        anyhow::ensure!(
+            path.is_file(),
+            "service .env is required at {}",
+            path.display()
+        );
         check_storage(&vars, &root, service)?;
     }
 

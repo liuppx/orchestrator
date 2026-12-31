@@ -2,7 +2,7 @@
 # SQLite journals, schedules and local workspaces.
 package_service() {
   local role=$1 root=$2 commit=$3 binaries=$4 name
-  local files=(backend/.env.template scripts/starter.sh scripts/health-check.sh
+  local files=(scripts/starter.sh scripts/health-check.sh
     scripts/test.sh scripts/upgrade.sh scripts/service.sh scripts/check-common.sh
     scripts/ensure-runtime-dependencies.sh)
   local bins=(orchestrator-release)
@@ -20,13 +20,15 @@ package_service() {
       ;;
     *) return 2 ;;
   esac
-  mkdir -p "$root/backend/bin"
+  mkdir -p "$root/bin"
   git archive "$commit" "${files[@]}" | tar -xf - -C "$root"
-  # The installed package layout remains stable across source reorganizations.
+  # The source repository keeps backend/ and hub/, while each installed service
+  # is a self-contained package with its configuration and binaries at its root.
+  git show "$commit:backend/.env.template" > "$root/.env.template"
   if [[ "$role" == hub ]]; then
-    git show "$commit:hub/operations.toml.template" > "$root/backend/operations.toml.template"
+    git show "$commit:hub/operations.toml.template" > "$root/operations.toml.template"
   fi
-  printf 'v%s-%s\n' "$PACKAGE_UNIT_VERSION" "$PACKAGE_SHORT_COMMIT" > "$root/backend/version"
-  for name in "${bins[@]}"; do install -m 0755 "$binaries/$name" "$root/backend/bin/$name"; done
+  printf 'v%s-%s\n' "$PACKAGE_UNIT_VERSION" "$PACKAGE_SHORT_COMMIT" > "$root/version"
+  for name in "${bins[@]}"; do install -m 0755 "$binaries/$name" "$root/bin/$name"; done
   find "$root/scripts" -type f -name '*.sh' -exec chmod 0755 {} +
 }

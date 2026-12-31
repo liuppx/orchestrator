@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=orchestrator
 Group=orchestrator
-WorkingDirectory=/opt/deploy/orchestrator-hub/backend
+WorkingDirectory=/opt/deploy/orchestrator-hub
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 UMask=0077
 ExecStartPre=+/opt/deploy/orchestrator-hub/scripts/ensure-runtime-dependencies.sh hub

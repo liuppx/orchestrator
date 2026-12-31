@@ -8,7 +8,7 @@ force_timeout="${FORCE_STOP_TIMEOUT_SECONDS:-5}"
 for seconds in "$stop_timeout" "$force_timeout"; do
   [[ "$seconds" =~ ^(0|[1-9][0-9]{0,4})$ ]] || { echo "Invalid stop timeout" >&2; exit 2; }
 done
-cd "$root/backend"
+cd "$service_root"
 service_paths
 
 start_service() {
@@ -26,7 +26,7 @@ start_service() {
     echo "Invalid STARTUP_TIMEOUT_SECONDS" >&2
     return 2
   }
-  if [[ "$binary" == "$root/backend/bin/"* ]]; then release_check; fi
+  if [[ "$binary" == "$service_root/bin/"* ]]; then release_check; fi
   mkdir -p "$runtime/logs"
   if $hub; then
     rm -f "$runtime/ready"

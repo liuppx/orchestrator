@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=__REPO_ROOT__/backend
+WorkingDirectory=__REPO_ROOT__
 ExecStartPre=__REPO_ROOT__/scripts/ensure-runtime-dependencies.sh hub
 ExecStart=__REPO_ROOT__/scripts/run_machine_hub.sh
 Restart=on-failure
