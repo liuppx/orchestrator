@@ -6,7 +6,7 @@
 
 ## 当前能力边界
 
-- 中心通过完整钱包地址控制接入和运维权限。`HUB_ENROLLMENT_ADMINS` 控制新增机器，`HUB_MACHINE_OPERATORS` 按机器指定操作人员。
+- 中心通过完整钱包地址控制接入和运维权限。`HUB_ENROLLMENT_ADMINS` 控制新增机器，`HUB_MACHINE_ADOPTERS` 按机器指定服务纳管管理员，`HUB_MACHINE_OPERATORS` 按机器指定操作人员。
 - 服务来自本机清单和已启用的发现规则。任务仍由 `HUB_OPERATIONS_FILE` 指向的清单登记。未配置任何适配器时，Hub 只上报机器信息和空清单。
 - 每台机器的 Machine Hub 必须使用自己的 HUB_ID、短期凭证、SQLite 状态库和配置文件。不要复制其他机器的凭证或本地状态。
 - 服务启停通过本机模块的 `scripts/starter.sh` 或精确指定的 systemd 单元完成。显式清单还可配置 `scripts/health-check.sh --level all`。控制台显示检查结果、退出码和安全错误码，不显示脚本 stdout、stderr 或日志文件内容。
@@ -26,11 +26,13 @@ Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中�
 
     HUB_PUBLIC_BASE_URL=https://orchestrator.example.com
     HUB_ENROLLMENT_ADMINS='["0x0123456789abcdef0123456789abcdef01234567"]'
+    HUB_MACHINE_ADOPTERS='{"prod-router-01":["0x0123456789abcdef0123456789abcdef01234567"]}'
     HUB_MACHINE_OPERATORS='{"prod-router-01":["0x0123456789abcdef0123456789abcdef01234567"]}'
 
-钱包身份和通行证身份最终都按登录会话里的完整钱包地址匹配。不要写短地址、用户名或 DID。修改授权后重启所有 Backend 副本。两项授权均为空时，控制台不显示机器。
+钱包身份和通行证身份最终都按登录会话里的完整钱包地址匹配。不要写短地址、用户名或 DID。修改授权后重启所有 Backend 副本。`HUB_MACHINE_OPERATORS` 和 `HUB_MACHINE_ADOPTERS` 按机器 ID 显示对应机器。`HUB_ENROLLMENT_ADMINS` 可查看自己创建且未被显式机器操作策略覆盖的机器。
 
 - `HUB_ENROLLMENT_ADMINS` 默认为空。列出的管理员可以签发和撤销自己的接入码，并管理自己接入的机器。其他管理员不会自动获得权限。移除管理员后，其未兑换的接入码不能再用于接入，默认的创建者权限也随之失效。移除前应先撤销未用码。
+- `HUB_MACHINE_ADOPTERS` 中的机器级授权仅允许查看该机器并确认发现服务的纳管或解除纳管，不授予接入新机器、启停服务、发布或执行任务的权限。全局接入管理员仍保留服务纳管权限。
 - `HUB_MACHINE_OPERATORS` 中若存在某个机器 ID，完全以该条目为准，即使显式配置为空数组。只有同时拥有接入权限和该机器授权的钱包才可为该预留 ID 签发接入码。已有 Hub 的凭证仍由内部管理员接口轮换。
 - 反向代理需要将控制台 API 和 Hub 的 `POST /api/v1/internal/hubs/{hub_id}/enroll`、心跳、清单、命令、租约和事件路由转到 Backend。保留 Authorization 头，关闭接入请求和响应正文日志。凭证管理接口仍只允许受控运维网络访问。
 
@@ -160,8 +162,8 @@ HUB_DISCOVERY_RULES='[{"id":"router","unit":"yeying-router-localhost.service","s
 
 ### 3.3 在控制台授权
 
-1. 使用已获得目标机器权限、同时列入中心 `HUB_ENROLLMENT_ADMINS` 的钱包登录。普通机器操作人员可以查看候选，无法确认纳管。
-2. 进入「机器运维 → 待纳管服务」，核对机器、服务来源、版本或单元、将开放的动作，确认纳管。纳管只修改管理状态，服务保持原运行状态。
+1. 使用列入目标机器 `HUB_MACHINE_ADOPTERS` 的钱包登录。`HUB_ENROLLMENT_ADMINS` 也保留该能力。机器操作人员可以只读查看候选。仅配置 `HUB_MACHINE_ADOPTERS` 时，授权钱包可查看机器资源、清单和执行记录，以及确认纳管或解除纳管。
+2. 进入「机器运维 → 待纳管服务」，核对机器、服务来源、版本或单元、将开放的动作，确认纳管。纳管只修改管理状态，服务保持原运行状态。服务启停、发布和任务操作仍需目标机器操作权限，且必须由该机器 Hub 的规则明确开放。
 3. 等待执行记录成功及新清单。已纳管服务对机器操作人员仅开放规则允许的动作。点击「解除纳管」可收回动作，保留服务进程和候选观测。
 4. 更换规则、目录版本或启动脚本内容后，Hub 观测到变化会要求重新确认。升级前保留 SQLite。暂时无法观测时该项目将从当前清单消失，原授权仍保留。永久停用前先解除纳管，再移除本机规则。
 

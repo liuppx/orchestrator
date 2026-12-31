@@ -1,4 +1,4 @@
-# HTTP 接口兼容与升级顺序
+# HTTP 接口约定与升级顺序
 
 后端从 [OpenAPI 契约](orchestrator.json)加载路由。机器消息与 [Hub v1](../protocols/hub-v1.schema.json) 共用字段定义。服务运行时可读取 `/openapi.json`。
 
@@ -10,12 +10,12 @@
 
 ## 机器接入与命令领取
 
-| 操作 | 当前路径 | 兼容旧路径 |
-| --- | --- | --- |
-| 接入记录查询和签发 | GET、POST `/api/v1/public/machine/enrollments` | GET、POST `/api/v1/public/machine-enrollments` |
-| 撤销接入码 | POST `/api/v1/public/machine/enrollments/{id}:revoke` | POST `/api/v1/public/machine-enrollments/{enrollment_id}/revoke` |
-| Hub 领取命令 | POST `/api/v1/internal/hubs/{hub}/commands:claim?limit=1` | GET `/api/v1/internal/hubs/{hub_id}/commands?limit=1` |
+| 操作 | 当前路径 |
+| --- | --- |
+| 接入记录查询和签发 | GET、POST `/api/v1/public/machine/enrollments` |
+| 撤销接入码 | POST `/api/v1/public/machine/enrollments/{id}:revoke` |
+| Hub 领取命令 | POST `/api/v1/internal/hubs/{hub}/commands:claim?limit=1` |
 
-领取会修改租约和尝试次数。反向代理需要允许新 POST 动作并禁止缓存旧 GET。原有管理员 POST commands 仍负责签发指令，不能复用为领取动作。新 Hub 仅在新路由返回 404 或 405 时兼容旧中心。遇到认证失败、超时或服务异常时，不在同一次同步中重复领取。
+领取会修改租约和尝试次数。反向代理需要允许 POST 动作。原有管理员 POST commands 仍负责签发指令，不能复用为领取动作。Hub 只使用当前 POST 领取路径，旧版只支持 GET 领取的 Hub 不受支持。遇到认证失败、超时或服务异常时，不在同一次同步中重复领取。
 
-先配置代理及升级 Backend，再发布 Web、分批升级 Hub。回退时先恢复旧 Web，再回退 Backend。旧接口在 v1 继续可用，停用前需核对所有调用方。其余历史 v1 路径保持兼容，新路径按社区 [API 规范](https://github.com/yeying-community/book/blob/main/yeying/specification/API.md)设计。
+当前调用方先使用当前 Backend 和 Hub 协议，再按常规顺序升级 Backend、Web 和 Hub。Backend 保留管理员 POST commands 的签发用途。API v1 以当前 OpenAPI 契约为准，新路径按社区 [API 规范](https://github.com/yeying-community/book/blob/main/yeying/specification/API.md)设计。

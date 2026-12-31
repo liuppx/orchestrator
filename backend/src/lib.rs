@@ -126,10 +126,12 @@ impl App {
         {
             vars.insert("HUB_SESSION_SECRET".into(), random(48));
             vars.remove("HUB_MACHINE_OPERATORS");
+            vars.remove("HUB_MACHINE_ADOPTERS");
             vars.remove("HUB_ENROLLMENT_ADMINS");
         }
         for k in [
             "HUB_MACHINE_OPERATORS",
+            "HUB_MACHINE_ADOPTERS",
             "HUB_COMMAND_ENCRYPTION_KEYS",
             "HUB_RUNTIME_NODE_TOKENS",
         ] {
@@ -139,6 +141,21 @@ impl App {
                     "invalid {k}"
                 );
             }
+        }
+        if let Some(value) = vars.get("HUB_MACHINE_ADOPTERS").filter(|s| !s.is_empty()) {
+            let adopters: HashMap<String, Vec<String>> = serde_json::from_str(value)
+                .map_err(|_| anyhow::anyhow!("invalid HUB_MACHINE_ADOPTERS"))?;
+            anyhow::ensure!(
+                adopters.iter().all(|(hub, wallets)| {
+                    valid_id(hub)
+                        && wallets.iter().all(|wallet| {
+                            wallet.len() == 42
+                                && wallet.starts_with("0x")
+                                && wallet[2..].bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                }),
+                "invalid HUB_MACHINE_ADOPTERS"
+            );
         }
         if let Some(value) = vars.get("HUB_ENROLLMENT_ADMINS").filter(|s| !s.is_empty()) {
             let admins = serde_json::from_str::<Vec<String>>(value)
@@ -183,6 +200,15 @@ impl App {
     }
     fn operators(&self, wallet: &str) -> Vec<String> {
         self.map("HUB_MACHINE_OPERATORS")
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, v)| list(v).iter().any(|w| text(w).eq_ignore_ascii_case(wallet)))
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+    fn adopters(&self, wallet: &str) -> Vec<String> {
+        self.map("HUB_MACHINE_ADOPTERS")
             .as_object()
             .into_iter()
             .flatten()
@@ -302,14 +328,10 @@ async fn dispatch(
     Query(query): Query<HashMap<String, String>>,
     bytes: Bytes,
 ) -> Result<Response> {
-    // Axum routes HEAD to GET. Never execute a stateful legacy GET on HEAD.
+    // Axum routes HEAD to GET. Never execute passport callbacks on HEAD.
     let method = if method == Method::HEAD {
         let path = matched.as_str();
-        check(
-            !path.ends_with("/commands") && !path.contains("/auth/passport/"),
-            405,
-            "HEAD not supported",
-        )?;
+        check(!path.contains("/auth/passport/"), 405, "HEAD not supported")?;
         Method::GET
     } else {
         method
@@ -355,9 +377,7 @@ async fn dispatch(
             let session = auth::session(&req)?;
             let wallet = text(&session["wallet_id"]);
             match p {
-                ["machine", "enrollments"] | ["machine-enrollments"] => {
-                    hubs::enrollment::console(&req, None, wallet).await?
-                }
+                ["machine", "enrollments"] => hubs::enrollment::console(&req, None, wallet).await?,
                 ["machine", "enrollments", action] => {
                     hubs::enrollment::console(
                         &req,
@@ -369,9 +389,6 @@ async fn dispatch(
                         wallet,
                     )
                     .await?
-                }
-                ["machine-enrollments", invite, "revoke"] => {
-                    hubs::enrollment::console(&req, Some(invite), wallet).await?
                 }
                 ["machines", ..] => hubs::machines(&req, p, wallet).await?,
                 ["runtime", ..] | ["agent", "instances", ..] => {

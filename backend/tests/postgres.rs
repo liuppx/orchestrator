@@ -82,6 +82,13 @@ impl Lab {
         Self::with_enrollment(false).await
     }
     async fn with_enrollment(enabled: bool) -> Self {
+        Self::with_service_adopter(enabled, WALLET, None).await
+    }
+    async fn with_service_adopter(
+        enabled: bool,
+        operator_wallet: &str,
+        adopter_wallet: Option<&str>,
+    ) -> Self {
         let mut dsn = reqwest::Url::parse(
             &env::var("ORCHESTRATOR_TEST_DATABASE_URL")
                 .expect("provide ORCHESTRATOR_TEST_DATABASE_URL"),
@@ -114,7 +121,7 @@ impl Lab {
             ("HUB_WORKER_TOKEN".into(), "test-worker".into()),
             (
                 "HUB_MACHINE_OPERATORS".into(),
-                json!({"ops":[WALLET]}).to_string(),
+                json!({"ops":[operator_wallet]}).to_string(),
             ),
             ("IDENTITY_NODE_URL".into(), node),
             ("IDENTITY_APP_ID".into(), "local-test".into()),
@@ -131,7 +138,13 @@ impl Lab {
             );
             vars.insert(
                 "HUB_MACHINE_OPERATORS".into(),
-                json!({"ops":[WALLET],"reserved":[]}).to_string(),
+                json!({"ops":[operator_wallet],"reserved":[]}).to_string(),
+            );
+        }
+        if let Some(wallet) = adopter_wallet {
+            vars.insert(
+                "HUB_MACHINE_ADOPTERS".into(),
+                json!({"ops":[wallet]}).to_string(),
             );
         }
         let app = App::new(vars, root.path().to_owned()).unwrap();
@@ -961,7 +974,10 @@ async fn machine_samples_health_freshness_and_command_fencing() {
     assert_eq!(request(activity(), 200).await[0]["status"], "succeeded");
 
     request(command(revision), 202).await;
-    let claim = || lab.get("internal/hubs/ops/commands").bearer_auth(&token);
+    let claim = || {
+        lab.post("internal/hubs/ops/commands:claim", json!({}))
+            .bearer_auth(&token)
+    };
     let claimed = request(claim(), 200).await;
     assert_eq!(claimed["commands"][0]["target_revision"], *revision);
     q("UPDATE machine_hub_commands SET lease_expires_at=now()-interval '1 second' WHERE status='running'")
@@ -1071,7 +1087,7 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
     let cookie = lab.login().await;
     let _guard = HUB_PROCESS.lock().await;
     let invite = request(
-        lab.post("public/machine-enrollments", json!({"hub_id":"node-02"}))
+        lab.post("public/machine/enrollments", json!({"hub_id":"node-02"}))
             .header("cookie", &cookie),
         200,
     )
@@ -1130,7 +1146,7 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
     assert_eq!(data[0]["status"], "online");
     assert_eq!(data[0]["inventory_revision"], 1);
     let status = request(
-        lab.get("public/machine-enrollments")
+        lab.get("public/machine/enrollments")
             .header("cookie", &cookie),
         200,
     )
@@ -1243,7 +1259,77 @@ async fn discovery_requires_consent_persists_and_rechecks_release() {
 
 #[tokio::test]
 #[ignore = "isolated PostgreSQL"]
-async fn machine_operator_cannot_adopt_without_admin_role() {
+async fn machine_adopter_can_adopt_without_enrollment_or_operation_permissions() {
+    const OPERATOR: &str = "0x9999999999999999999999999999999999999999";
+    let lab = Lab::with_service_adopter(false, OPERATOR, Some(WALLET)).await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let root = lab.root.path();
+    let dir = root.join("deploy");
+    fs::create_dir_all(dir.join("node-service-v1/scripts")).unwrap();
+    fs::write(dir.join("node-service-v1/scripts/starter.sh"), "exit 0").unwrap();
+    std::os::unix::fs::symlink("node-service-v1", dir.join("node")).unwrap();
+    fs::write(
+        root.join("backend/.env"),
+        format!(
+            "HUB_DISCOVERY_ROOT={}\nHUB_DISCOVERY_RULES='[{{\"id\":\"node\",\"actions\":[\"restart\"]}}]'\n",
+            dir.display()
+        ),
+    )
+    .unwrap();
+    lab.cycle("ops", &[]).await;
+    let view = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    assert_eq!(
+        view.as_array().unwrap().len(),
+        1,
+        "machine adopters can view the delegated machine"
+    );
+    let cand = &view[0]["workloads"][0];
+    assert_eq!(cand["management"], "candidate");
+    assert_eq!(cand["capabilities"], json!(["adopt_service"]));
+    assert_eq!(cand["permitted_actions"], json!(["restart_instance"]));
+    let adopt = || {
+        lab.post(
+            "public/machines/ops/commands",
+            json!({"operation":"adopt_service","request_id":Uuid::new_v4(),
+        "target_instance_id":cand["instance_id"],"target_revision":cand["target_revision"]}),
+        )
+        .header("cookie", &cookie)
+    };
+    request(adopt(), 202).await;
+    lab.cycle("ops", &[]).await;
+    lab.cycle("ops", &[]).await;
+    let managed = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    assert_eq!(managed[0]["workloads"][0]["management"], "managed");
+    assert_eq!(
+        managed[0]["workloads"][0]["capabilities"],
+        json!(["unmanage_service"]),
+        "adoption permission does not grant service operation permission"
+    );
+    let action = lab
+        .post(
+            "public/machines/ops/commands",
+            json!({"operation":"restart_instance","request_id":Uuid::new_v4(),
+        "target_instance_id":managed[0]["workloads"][0]["instance_id"],
+        "target_revision":managed[0]["workloads"][0]["target_revision"]}),
+        )
+        .header("cookie", &cookie);
+    request(action, 404).await;
+    let unmanage = lab
+        .post(
+            "public/machines/ops/commands",
+            json!({"operation":"unmanage_service","request_id":Uuid::new_v4(),
+        "target_instance_id":managed[0]["workloads"][0]["instance_id"],
+        "target_revision":managed[0]["workloads"][0]["target_revision"]}),
+        )
+        .header("cookie", &cookie);
+    request(unmanage, 202).await;
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn machine_operator_without_adopter_permission_cannot_adopt() {
     let lab = Lab::setup().await;
     let cookie = lab.login().await;
     lab.enroll("ops").await;
@@ -1259,14 +1345,13 @@ async fn machine_operator_cannot_adopt_without_admin_role() {
     .unwrap();
     lab.cycle("ops", &[]).await;
     let view = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
-    let cand = &view[0]["workloads"][0];
-    assert_eq!(cand["management"], "candidate");
-    assert_eq!(cand["capabilities"], json!([]));
+    let candidate = &view[0]["workloads"][0];
+    assert_eq!(candidate["capabilities"], json!([]));
     request(
         lab.post(
             "public/machines/ops/commands",
             json!({"operation":"adopt_service","request_id":Uuid::new_v4(),
-        "target_instance_id":cand["instance_id"],"target_revision":cand["target_revision"]}),
+        "target_instance_id":candidate["instance_id"],"target_revision":candidate["target_revision"]}),
         )
         .header("cookie", &cookie),
         403,
