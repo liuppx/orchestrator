@@ -36,10 +36,10 @@ cleanup() {
 trap cleanup EXIT
 sha() { openssl dgst -sha256 "$1" | awk '{print $NF}'; }
 version() {
-  jq -er --arg module "$2" '
+  jq -er --arg service_module "$2" '
     . as $manifest
     | $manifest.artifacts[]
-    | select(.service_target.module == $module)
+    | select(.service_target.module == $service_module)
     | "v" + .version + "-" + ($manifest.source_commit[0:7])
   ' "$1/release-manifest.json"
 }
@@ -48,7 +48,7 @@ package_root() {
   printf '%s-service-%s\n' "$module" "$version"
 }
 manifest_package_root() {
-  jq -er --arg module "$2" '.artifacts[] | select(.service_target.module == $module) | .package_root' "$1/release-manifest.json"
+  jq -er --arg service_module "$2" '.artifacts[] | select(.service_target.module == $service_module) | .package_root' "$1/release-manifest.json"
 }
 install_package() {
   local module=$1 v manifest
