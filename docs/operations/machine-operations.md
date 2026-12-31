@@ -48,7 +48,7 @@ out=$(mktemp -d)
 scripts/package_machine_hub.sh --ref HEAD --source-commit HEAD --version 0.1.4 --output-dir "$out"
 ```
 
-独立包沿用社区命名 `orchestrator-hub-v<版本>-<短提交号>.tar.gz`，同目录生成仅含该单元的 `release-manifest.json`。版本号为本地演练示例。单目录参数形式仍适用于本地试构建，默认取 Cargo 包版本。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator-hub`。包内包含 Hub 二进制、发布工具、运行与安装脚本、配置模板和服务模板。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
+独立包沿用社区命名 `orchestrator-hub-service-v<版本>-<短提交号>.tar.gz`，同目录生成仅含该单元的 `release-manifest.json`。版本号为本地演练示例。单目录参数形式仍适用于本地试构建，默认取 Cargo 包版本。按现有受信发布流程校验并分发到每台机器，解压后将安装根目录映射到示例中的 `/opt/deploy/orchestrator-hub`。制品单元名包含 `-service` 后缀，部署模块名仍是 `orchestrator-hub`。包内包含 Hub 二进制、发布工具、运行与安装脚本、配置模板和服务模板。业务服务器不需要启动控制台、Backend 或 PostgreSQL，不需要安装 Node.js、Cargo 或 Docker。
 
 ### 2.1 从控制台首次接入
 

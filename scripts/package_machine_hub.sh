@@ -13,7 +13,7 @@ fi
 package_common_init orchestrator "$@"
 cd "$PACKAGE_ROOT_DIR"
 export COPYFILE_DISABLE=1
-package_make_root orchestrator-hub
+package_make_root orchestrator-hub-service
 export ORCHESTRATOR_HUB_VERSION="v$PACKAGE_UNIT_VERSION-$PACKAGE_SHORT_COMMIT"
 cargo build --locked --release --bins -p orchestrator-machine-hub -p orchestrator-release --target-dir target
 package_service hub "$PACKAGE_DIR" "$PACKAGE_COMMIT" target/release

@@ -1,11 +1,11 @@
 # Backend、Hub 安装与单服务升级
 
-中心部署 Backend、PostgreSQL 和独立 Web。每台受管服务器只部署一个 Hub。两个服务包分别以 `orchestrator-service/` 和 `orchestrator-hub/` 为根，各自使用根目录 `.env` 和独立持久化路径。生产由值班人员批准后执行，先升级中心，再逐台更新 Hub。不要让 Hub 通过自己的命令队列停止自身或中心 Backend。
+中心部署 Backend、PostgreSQL 和独立 Web。每台受管服务器只部署一个 Hub。两个服务包分别以 `orchestrator-service/` 和 `orchestrator-hub-service/` 为根，各自使用根目录 `.env` 和独立持久化路径。Hub 的制品 ID 和包名使用 `orchestrator-hub-service`，部署模块仍为 `orchestrator-hub`，活动链接保持 `/opt/deploy/orchestrator-hub`。生产由值班人员批准后执行，先升级中心，再逐台更新 Hub。不要让 Hub 通过自己的命令队列停止自身或中心 Backend。
 
 | 制品 | 活动链接 | 验收依据 |
 | --- | --- | --- |
 | `orchestrator-service` | `/opt/deploy/orchestrator` | 本版本进程、HTTP health、数据库 schema、version 和未登录访问保护 |
-| `orchestrator-hub` | `/opt/deploy/orchestrator-hub` | 本版本进程、凭证预检、Backend 接收心跳和清单、命令轮询成功 |
+| `orchestrator-hub-service` | `/opt/deploy/orchestrator-hub` | 本版本进程、凭证预检、Backend 接收心跳和清单、命令轮询成功 |
 | `orchestrator-web` | `/opt/deploy/static/orchestrator-web/current` | 独立静态站点，见[部署与运维](deployment.md) |
 
 源码仍按 `backend/` 和 `hub/` 分开，发布包则各自扁平化，直接包含 `.env.template`、`bin/`、`scripts/` 和 `version`。Backend 包额外包含 `agents/`，Hub 包额外包含 `operations.toml.template`。旧版嵌套 Backend 和 Hub 包可通过本发布工具升级到新版扁平包，既有源码布局不变。
@@ -60,7 +60,7 @@ manifest=/opt/packages/orchestrator/v0.1.2/release-manifest.json
 read -r -p '审批记录中的 manifest SHA-256 ' approved_sha
 /opt/tools/orchestrator-release --module "$module" --unpack --version "$version" \
   --manifest "$manifest" --manifest-sha256 "$approved_sha"
-if [ "$module" = orchestrator-hub ]; then package_root="orchestrator-hub-$version"; else package_root="$module-service-$version"; fi
+package_root="$module-service-$version"
 cd "/opt/deploy/$package_root"
 ```
 
@@ -88,7 +88,7 @@ bash scripts/starter.sh start
 bash scripts/starter.sh status
 bash scripts/health-check.sh --level all
 bash scripts/test.sh --suite smoke
-if [ "$module" = orchestrator-hub ]; then package_root="orchestrator-hub-$version"; else package_root="$module-service-$version"; fi
+package_root="$module-service-$version"
 ln -s "$package_root" "/opt/deploy/$module"
 ```
 

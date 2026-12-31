@@ -45,11 +45,7 @@ version() {
 }
 package_root() {
   local module=$1 version=$2
-  if [[ "$module" == orchestrator-hub ]]; then
-    printf '%s-%s\n' "$module" "$version"
-  else
-    printf '%s-service-%s\n' "$module" "$version"
-  fi
+  printf '%s-service-%s\n' "$module" "$version"
 }
 manifest_package_root() {
   jq -er --arg module "$2" '.artifacts[] | select(.service_target.module == $module) | .package_root' "$1/release-manifest.json"

@@ -131,7 +131,7 @@ bash scripts/package.sh --ref HEAD --source-commit HEAD --version 0.1.0 --output
 cat "$output_dir/release-manifest.json"
 ```
 
-清单包含独立的 `orchestrator-service`、`orchestrator-hub` 和 `orchestrator-web`。每个服务包只带对应服务、配置模板、升级工具和所需脚本。真实配置、凭证、数据库和运行数据保留在部署主机。两种服务独立安装与升级，细节见[单服务升级手册](service-release.md)。
+清单包含独立的 `orchestrator-service`、`orchestrator-hub-service` 和 `orchestrator-web`。每个服务包只带对应服务、配置模板、升级工具和所需脚本。真实配置、凭证、数据库和运行数据保留在部署主机。两种服务独立安装与升级，细节见[单服务升级手册](service-release.md)。
 
 生产 Nginx 将 `/opt/deploy/static/orchestrator-web/current` 作为站点 root，并仅把 `/api/` 代理到 Orchestrator 服务端口。部署前先迁移并验证 Nginx 配置，再启用 `static-units.conf` 对应静态单元。
 

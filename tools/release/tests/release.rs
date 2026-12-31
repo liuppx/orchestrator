@@ -135,7 +135,7 @@ fn upgrades_nested_legacy_hub_to_flat_package_and_preserves_env() {
     }
     symlink(legacy_name, root.join("orchestrator-hub")).unwrap();
 
-    let package_root = "orchestrator-hub-v1.0.1-1234567";
+    let package_root = "orchestrator-hub-service-v1.0.1-1234567";
     let source = root.join("package-source");
     fs::create_dir_all(source.join("bin")).unwrap();
     fs::create_dir_all(source.join("scripts")).unwrap();
@@ -176,7 +176,7 @@ fn upgrades_nested_legacy_hub_to_flat_package_and_preserves_env() {
         "repository": "orchestrator",
         "source_commit": source_commit,
         "artifacts": [{
-            "unit_id": "orchestrator-hub",
+            "unit_id": "orchestrator-hub-service",
             "type": "service",
             "version": "1.0.1",
             "package": package,

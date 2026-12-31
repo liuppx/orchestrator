@@ -45,19 +45,11 @@ fn regular(path: &Path) -> Result<fs::File> {
 }
 
 fn service_unit(module: &str) -> String {
-    if module == "orchestrator-hub" {
-        "orchestrator-hub".to_owned()
-    } else {
-        format!("{module}-service")
-    }
+    format!("{module}-service")
 }
 
 fn package_root(module: &str, version: &str) -> String {
-    if module == "orchestrator-hub" {
-        format!("{module}-{version}")
-    } else {
-        format!("{module}-service-{version}")
-    }
+    format!("{module}-service-{version}")
 }
 
 fn extract(reader: impl Read, name: &str, stage: &Path) -> Result<()> {
@@ -219,16 +211,7 @@ impl Release {
             "invalid or unchanged current version"
         );
         let current_name = package_root(&self.module, from);
-        // Hub releases before the flat package layout used the
-        // `orchestrator-hub-service-*` root. Accept that active release once so
-        // the first flat-package upgrade can carry its configuration forward.
-        let current = if self.root.join(&current_name).exists() {
-            self.root.join(&current_name)
-        } else if self.module == "orchestrator-hub" {
-            self.root.join(format!("orchestrator-hub-service-{from}"))
-        } else {
-            self.root.join(&current_name)
-        };
+        let current = self.root.join(&current_name);
         ensure!(
             link.is_symlink()
                 && link.canonicalize()? == current

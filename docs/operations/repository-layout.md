@@ -20,7 +20,7 @@
 - 在 Hub 维护主机采集、指令执行和服务适配。机器日志与未上报事件由 [Hub SQLite](../../hub/sql/hub_client.sql) 保存。Hub 和 Backend 各自依赖共享库，双方通过 HTTPS 通信。
 - 调整协议时同步核对 [JSON Schema](../protocols/hub-v1.schema.json)、[OpenAPI](../openapi/orchestrator.json)、协议校验以及[跨进程测试](../../backend/tests/postgres.rs)。
 - 新的 Web 业务页面放在 `web/src/apps/`，复用 `platform/` 的 API、身份和类型定义，导航由 `shell/` 维护。
-- 源码使用 [backend/.env.template](../../backend/.env.template)。发布包从源码导出时各自扁平化为 `orchestrator-service/` 和 `orchestrator-hub/`，直接包含 `.env.template`、`bin/`、`scripts/` 与 `version`。Backend 包额外包含 `agents/`，Hub 包额外包含 `operations.toml.template`。源码目录保持不变，生产配置使用包根的 `.env`。
+- 源码使用 [backend/.env.template](../../backend/.env.template)。发布包从源码导出时各自扁平化为 `orchestrator-service/` 和 `orchestrator-hub-service/`，直接包含 `.env.template`、`bin/`、`scripts/` 与 `version`。Hub 的制品单元名为 `orchestrator-hub-service`，部署模块名为 `orchestrator-hub`。Backend 包额外包含 `agents/`，Hub 包额外包含 `operations.toml.template`。源码目录保持不变，生产配置使用包根的 `.env`。
 
 ## 辅助目录和本机数据
 
