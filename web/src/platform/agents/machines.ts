@@ -24,6 +24,13 @@ export type Workload = {
   observed_at: string
   capabilities: MachineOperation[]
   schedule: InstanceSchedule | null
+  cron_observation?: {
+    report?: {
+      status: 'succeeded' | 'failed' | 'needs_attention' | 'skipped' | 'running'
+      updated_at: string
+      exit_code?: number
+    }
+  }
 }
 
 export type ResourcePoint = {

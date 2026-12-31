@@ -263,12 +263,24 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             .bind(b)
             .execute(&mut *c)
             .await?;
-            json!({"protocol_version":"1.0","server_time":now,"heartbeat_interval_seconds":30,"command_poll_interval_seconds":5})
+            json!({"protocol_version":"1.0","server_time":now,"heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,"supports_cron_observation":true})
         }
         ["inventory"] => {
             distinct(&b["instances"], "instance_id")?;
             for item in list(&b["instances"]) {
                 distinct(&item["capabilities"], "")?;
+                if item.get("cron_observation").is_some() {
+                    check(
+                        item["runtime_type"] == OPS
+                            && item["workload_type"] == "task"
+                            && text(&item["instance_id"]).starts_with("cron.")
+                            && list(&item["capabilities"]).is_empty()
+                            && item["management"].is_null()
+                            && (item["schedule"].is_null() || item["schedule"]["kind"] == "cron"),
+                        422,
+                        "external cron must be read-only",
+                    )?;
+                }
                 if !item["schedule"].is_null() {
                     protocol::schedule(&item["schedule"])?;
                 }

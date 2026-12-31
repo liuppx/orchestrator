@@ -22,6 +22,9 @@ pub(super) fn observed(a: &App, item: &V, now: DateTime<Utc>) -> bool {
 
 use protocol::target_revision as revision;
 pub(super) fn allowed(item: &V, op: &str) -> bool {
+    if item.get("cron_observation").is_some() || text(&item["instance_id"]).starts_with("cron.") {
+        return false;
+    }
     match text(&item["management"]) {
         "candidate" => op == "adopt_service",
         "managed" => {
@@ -153,7 +156,7 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
             let mut w = select(
                 i,
                 "instance_id workload_type display_name runtime_version deploy_version
-                port observed_state observed_at probe schedule service_source service_unit management permitted_actions uptime_seconds",
+                port observed_state observed_at probe schedule cron_observation service_source service_unit management permitted_actions uptime_seconds",
             );
             if w["display_name"].is_null() {
                 w["display_name"] = w["instance_id"].clone();
@@ -208,6 +211,23 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn external_cron_never_allows_commands() {
+        for item in [
+            json!({"instance_id":"cron.daily"}),
+            json!({"cron_observation":{}, "management":"candidate"}),
+        ] {
+            for operation in [
+                "run_instance_once",
+                "start_instance",
+                "adopt_service",
+                "stop_instance",
+            ] {
+                assert!(!allowed(&item, operation));
+            }
+        }
+    }
+
     #[test]
     fn revision_tracks_the_target_and_ignores_refreshes() {
         let mut sample = json!({"observed_at":Utc::now(),"runtime_version":"v1","capabilities":["stop_instance"]});

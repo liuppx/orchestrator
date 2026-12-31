@@ -21,6 +21,7 @@ struct Rule {
 
 pub(super) struct Discovery {
     rules: BTreeMap<String, Rule>,
+    cron: Vec<cron::Rule>,
     root: Option<PathBuf>,
     local: reqwest::Client,
     #[cfg(test)]
@@ -139,6 +140,7 @@ impl Discovery {
         }
         Ok(Self {
             rules: map,
+            cron: cron::load(a.get("HUB_CRON_RULES", "[]"))?,
             root,
             local: operations::probe_client()?,
             #[cfg(test)]
@@ -147,7 +149,13 @@ impl Discovery {
     }
 
     pub fn enabled(&self) -> bool {
-        !self.rules.is_empty()
+        !self.rules.is_empty() || !self.cron.is_empty()
+    }
+
+    pub fn cron_items(&self) -> impl Iterator<Item = V> + '_ {
+        self.cron
+            .iter()
+            .map(|job| job.observe(Path::new("/etc/cron.d")))
     }
 
     // Pin the active release and its approved launcher. A symlink must never escape the root.

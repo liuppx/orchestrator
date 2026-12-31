@@ -7,7 +7,7 @@
 ## 当前能力边界
 
 - 中心通过完整钱包地址控制接入和运维权限。`HUB_ENROLLMENT_ADMINS` 控制新增机器，`HUB_MACHINE_ADOPTERS` 按机器指定服务纳管管理员，`HUB_MACHINE_OPERATORS` 按机器指定操作人员。
-- 服务来自本机清单和已启用的发现规则。任务仍由 `HUB_OPERATIONS_FILE` 指向的清单登记。未配置任何适配器时，Hub 只上报机器信息和空清单。
+- 服务来自本机清单和已启用的发现规则。Hub 执行的任务由 `HUB_OPERATIONS_FILE` 登记，已有系统 cron 可用 `HUB_CRON_RULES` 只读观测。未配置任何适配器时，Hub 只上报机器信息和空清单。
 - 每台机器的 Machine Hub 必须使用自己的 HUB_ID、短期凭证、SQLite 状态库和配置文件。不要复制其他机器的凭证或本地状态。
 - 服务启停通过本机模块的 `scripts/starter.sh` 或精确指定的 systemd 单元完成。显式清单还可配置 `scripts/health-check.sh --level all`。控制台显示检查结果、退出码和安全错误码，不显示脚本 stdout、stderr 或日志文件内容。
 - 定时任务由本机执行。计划初始暂停。每次执行最多等待配置的 1 至 900 秒，超时会终止子进程组。控制面不可达时，Hub 不能收取新命令，也不能回传结果。恢复后最多执行一个最近错过的计划时隙。
@@ -205,6 +205,27 @@ HUB_DISCOVERY_RULES='[{"id":"router","unit":"yeying-router-localhost.service","s
 应核验目标包中 scripts/starter.sh 的命令、实际 systemd user 服务身份、健康脚本是否非交互，以及启停后的实际健康表现。只开放用户当前可执行且可回退的动作。
 
 ## 4. 接入任务
+
+### 只读观测系统 cron
+
+已有定时任务保持由系统 cron 调度。在 Hub 的根目录 `.env` 增加下列配置，替换为本机的文件名、调度时区和报告路径。
+
+```dotenv
+HUB_CRON_RULES='[{"file":"daily-check","name":"每日巡检","timezone":"Asia/Shanghai","report":{"format":"status_json","path":"/var/lib/check/latest.json"}}]'
+```
+
+每条规则只读取 `/etc/cron.d/<file>`，最多 32 条。文件应以换行结束，大小不超过 16 KiB，包含一条采用五段数字表达式的系统任务，允许注释和环境变量。若有 `CRON_TZ`，须与配置一致。文件缺失、计划不明确或时区不符时显示“计划待核实”。“已读取计划”只表示读取到配置，无法据此判定调度进程已运行或任务执行成功。
+
+可省略 `report`。提供时，路径须为绝对路径，计划和报告都须为 root 或 Hub 运行用户持有的普通文件，不允许符号链接、组写或其他用户写入。支持以下格式。
+
+- `status_json` 读取最大 256 KiB 的 JSON 顶层 `status`。支持成功、失败、运行中、跳过和 `needs-attention` 等状态。
+- `exit_log` 读取最后 8 KiB，末行须完整并以独立字段 `exit=N` 结束，N 范围为 0 到 255。
+
+控制台显示报告文件的修改时间和归一化结果。不能识别时显示暂无报告。Hub 不上传命令、环境变量、路径或日志正文，也不会为这些任务开放立即执行、启停和补跑。升级时，Backend 通过心跳声明支持该字段后，Hub 才会提交外部计划。
+
+在已配置的 Hub 包根执行 `bin/orchestrator-machine-hub --check` 可预览将要上报的只读任务。核对后重启 Hub，在“机器运维”中查看。不要再把同一计划登记为 Hub 执行的任务。
+
+### 由 Hub 执行脚本
 
 任务脚本放在受管主机本地的受控目录，由 Hub 服务账号直接执行。不要把带密钥的备份上传、数据库操作或外部通知脚本放在公开目录。配置前检查脚本是否会重复发送通知、覆盖备份或改变数据。
 

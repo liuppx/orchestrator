@@ -1359,3 +1359,43 @@ async fn machine_operator_without_adopter_permission_cannot_adopt() {
     .await;
     lab.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn cron_observation_survives_missing_schedule_and_never_sends_report_content() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let root = lab.root.path();
+    let report = root.join("maintenance.json");
+    fs::write(
+        &report,
+        r#"{"status":"needs-attention","messages":["private-detail"]}"#,
+    )
+    .unwrap();
+    fs::set_permissions(&report, fs::Permissions::from_mode(0o600)).unwrap();
+    let rules = json!([{"file":format!("fixture-{}",Uuid::new_v4()),"name":"Maintenance","timezone":"Asia/Shanghai",
+        "report":{"path":report,"format":"status_json"}}]);
+    fs::write(
+        root.join("backend/.env"),
+        format!("HUB_CRON_RULES='{}'\n", rules),
+    )
+    .unwrap();
+    lab.cycle("ops", &[]).await;
+    let data = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    let item = &data[0]["workloads"][0];
+    assert_eq!(item["workload_type"], "task");
+    assert_eq!(item["observed_state"], "unknown");
+    assert_eq!(item["capabilities"], json!([]));
+    assert_eq!(
+        item["cron_observation"]["report"]["status"],
+        "needs_attention"
+    );
+    let inventory: V = scalar("SELECT inventory_json FROM machine_hubs WHERE id='ops'")
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    assert!(!inventory.to_string().contains("private-detail"));
+    assert!(!inventory.to_string().contains("maintenance.json"));
+    lab.cleanup().await;
+}

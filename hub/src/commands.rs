@@ -118,7 +118,7 @@ impl Client {
                 }
                 if matches!(
                     timeout(Wait::from_secs(5), self.heartbeat()).await,
-                    Ok(Ok(()))
+                    Ok(Ok(_))
                 ) {
                     self.mark_ready();
                 }

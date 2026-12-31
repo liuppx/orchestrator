@@ -32,6 +32,7 @@ use tokio::{
 };
 mod client;
 mod commands;
+mod cron;
 mod discovery;
 mod enrollment;
 mod journal;
@@ -168,7 +169,8 @@ async fn main() -> A<()> {
         || args.enroll
         || args.migrate_openclaw_state
         || (a.get("HUB_DISCOVERY_ROOT", "").is_empty()
-            && a.get("HUB_DISCOVERY_RULES", "").is_empty())
+            && a.get("HUB_DISCOVERY_RULES", "").is_empty()
+            && a.get("HUB_CRON_RULES", "").is_empty())
     {
         None
     } else {
@@ -211,6 +213,13 @@ async fn main() -> A<()> {
             .iter()
             .map(|ad| text(&ad["runtime_type"]))
             .collect::<Vec<_>>();
+        if !args.check_release
+            && let Some(discovery) = &client.discovery
+        {
+            for item in discovery.cron_items() {
+                println!("{item}");
+            }
+        }
         println!("Hub preflight passed: hub={hub} credential=readable adapters={adapters:?}");
         return Ok(());
     }

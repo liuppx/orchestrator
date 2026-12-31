@@ -7539,6 +7539,41 @@
       },
       "HubRuntimeInstanceV1": {
         "properties": {
+          "cron_observation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "report": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "updated_at"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "succeeded",
+                      "failed",
+                      "needs_attention",
+                      "skipped",
+                      "running"
+                    ]
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "exit_code": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                }
+              }
+            }
+          },
           "instance_id": {
             "type": "string",
             "maxLength": 128,
@@ -8415,6 +8450,41 @@
       },
       "MachineWorkload": {
         "properties": {
+          "cron_observation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "report": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "updated_at"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "succeeded",
+                      "failed",
+                      "needs_attention",
+                      "skipped",
+                      "running"
+                    ]
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "exit_code": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                }
+              }
+            }
+          },
           "instance_id": {
             "type": "string",
             "title": "Instance Id"
