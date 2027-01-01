@@ -154,6 +154,18 @@ impl App {
         {
             hubs::profiles::validate_initial(&serde_json::from_str(value)?)?;
         }
+        if let Some(value) = vars
+            .get("HUB_CREDENTIAL_AUTO_ROTATION")
+            .filter(|s| !s.is_empty())
+        {
+            let policy: HashMap<String, String> = serde_json::from_str(value)
+                .map_err(|_| anyhow::anyhow!("invalid HUB_CREDENTIAL_AUTO_ROTATION"))?;
+            anyhow::ensure!(
+                policy.iter().all(|(hub, cid)| valid_id(hub)
+                    && Uuid::parse_str(cid).is_ok_and(|id| id.to_string() == *cid)),
+                "invalid HUB_CREDENTIAL_AUTO_ROTATION"
+            );
+        }
         if let Some(value) = vars.get("HUB_MACHINE_ADOPTERS").filter(|s| !s.is_empty()) {
             let adopters: HashMap<String, Vec<String>> = serde_json::from_str(value)
                 .map_err(|_| anyhow::anyhow!("invalid HUB_MACHINE_ADOPTERS"))?;

@@ -22,6 +22,19 @@
 # deploy_script = "/opt/operations/release-router.sh"
 # deploy_version = "v1.2.4-abcdef0"
 #
+# Tester 由 systemd 管理时，保持 actions 为空。已有同一服务时修改原条目。
+# 端口与路径按本机配置填写，先核验单元、PID、健康脚本和日志读取权限。
+# [[services]]
+# id = "tester"
+# name = "Tester"
+# directory = "/opt/deploy/tester"
+# port = 18082
+# health_path = "/healthz"
+# actions = []
+# health_check = true
+# diagnose = true
+# log_unit = "tester-control.service"
+#
 # Router Gateway 专用发布入口。替换上方整个 services 示例，不能同时配置 deploy_script。
 # 只用于已安装的 Gateway。清单、包和凭证由本机管理员提前准备，摘要从审批记录取得。
 # [[services]]

@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct ServerFeatures {
     cron: CronSupport,
     discovery_issues: bool,
+    rotation_due: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -25,6 +26,16 @@ impl Client {
         Ok(token)
     }
     pub(super) async fn request(&self, method: Method, path: &str, body: V) -> A<V> {
+        self.authenticated_request(method, path, body, &self.token()?)
+            .await
+    }
+    pub(super) async fn authenticated_request(
+        &self,
+        method: Method,
+        path: &str,
+        body: V,
+        token: &str,
+    ) -> A<V> {
         let mut req = self
             .a
             .http
@@ -34,7 +45,7 @@ impl Client {
                     .num("HUB_CLIENT_REQUEST_TIMEOUT_SECONDS", 15)
                     .clamp(1, 25) as u64,
             ))
-            .bearer_auth(self.token()?);
+            .bearer_auth(token);
         if !body.is_null() {
             req = req.json(&body)
         }
@@ -78,6 +89,7 @@ impl Client {
         };
         Ok(ServerFeatures {
             cron,
+            rotation_due: reply["credential_rotation_due"] == true,
             discovery_issues: reply["supports_discovery_issues"] == true,
         })
     }
@@ -151,8 +163,29 @@ impl Client {
         self.request(Method::POST, "commands:claim?limit=1", json!({}))
             .await
     }
-    pub(super) async fn cycle(&self, db: &mut Conn) -> A<()> {
+    pub(super) async fn cycle(&mut self, db: &mut Conn) -> A<()> {
+        // Retry staged confirmations before authenticating. Back off on a broken
+        // rotation route without delaying normal work with a still-valid token.
+        let retry = self
+            .rotation_retry
+            .is_none_or(|when| tokio::time::Instant::now() >= when);
+        if retry {
+            self.rotation_retry = None;
+            if let Err(error) = self.resume_rotation().await {
+                eprintln!("Hub credential confirmation deferred: {error}");
+                self.rotation_retry = Some(tokio::time::Instant::now() + Wait::from_secs(30));
+            }
+        }
         let features = self.heartbeat().await?;
+        if retry && features.rotation_due {
+            match self.prepare_rotation().await {
+                Ok(()) => self.rotation_retry = None,
+                Err(error) => {
+                    eprintln!("Hub credential rotation deferred: {error}");
+                    self.rotation_retry = Some(tokio::time::Instant::now() + Wait::from_secs(30));
+                }
+            }
+        }
         flush(self, db).await?;
         self.inventory(db, features).await?;
         let res = self.claim().await?;

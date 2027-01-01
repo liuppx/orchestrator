@@ -1,6 +1,6 @@
 # 配置说明
 
-更新时间：2026-12-29
+更新时间：2027-01-01
 
 ## Orchestrator 服务
 
@@ -13,6 +13,8 @@ test -f backend/.env || cp backend/.env.template backend/.env
 本地和生产使用同一文件路径，通过不同的值区分环境。后端启动和迁移从该文件读取服务配置。配置 PostgreSQL 时，Backend 在监听 HTTP 前自动应用未执行的 schema migrations。数据库服务、目标库和账号需要预先准备好。不要在仓库根目录或 `config/` 目录再维护一份 Hub/OpenClaw 服务 env；根层旧配置已移除。模板内按用途解释了监听、PostgreSQL、运行目录、Router、钱包会话、Runtime Node、管理员/Project/worker 凭证和部署 worker 参数。Machine Hub 凭证不配置为 env 明文：管理员通过内部 Hub credential API 签发，数据库只保存摘要；客户端从权限为 `0600` 的本地凭证文件加载 token。Hub 凭证 API 需要可用的 PostgreSQL。
 
 首次接入可在中心配置 `HUB_ENROLLMENT_ADMINS` 钱包数组、高熵 `HUB_SESSION_SECRET` 和 Hub 可访问的 `HUB_PUBLIC_BASE_URL` HTTPS 源地址。默认关闭控制台接入。接入管理员默认仅管理自己添加的机器，显式设置的 `HUB_MACHINE_OPERATORS` 条目优先。`HUB_MACHINE_ADOPTERS` 可按机器指定服务纳管管理员，授权候选服务确认纳管和解除纳管，不授予机器接入或服务操作权限。签发与兑换见[接入手册](machine-operations.md)。
+
+中心的 `HUB_CREDENTIAL_AUTO_ROTATION` 将固定 Hub ID 映射到允许自动轮换的凭证 UUID，默认值为 `{}`。只给长期安装的 Hub 开启，勿填入令牌。完整步骤和故障恢复见[机器凭证自动轮换](machine-operations.md#23-自动轮换机器凭证)。
 
 中心可选配置 `HUB_MACHINE_INITIAL_NAMES='{"machine-01":"prod-router-01"}'`。键为原 Hub ID，值按[机器命名](machine-operations.md#机器命名)填写。Backend 启动时只为已登记且没有显示名的机器写入初始值。未登记的 ID、已占用的名称和已有名称的机器会跳过。配置内重复名称或格式错误会导致预检失败。初始化后可移除此项，后续在控制台重命名，重启和心跳均保留数据库中的修改。
 

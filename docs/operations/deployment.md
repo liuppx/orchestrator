@@ -148,6 +148,20 @@ server {
 }
 ```
 
+### Web 自动升级
+
+在运行 Nginx 的机器上，将以下一行加入 Deployer 的 `operator/upgrade/static-units.conf`，末列替换为该机可访问的实际站点源地址。已有同名条目时更新原行。先确认站点的 `/index.html` 与当前发布目录的入口一致。
+
+```text
+orchestrator orchestrator-web orchestrator-web https://orchestrator.example.com
+```
+
+服务清单 `upgrade-modules.conf` 只负责 Backend 和 Hub。进入 Deployer 的 `operator/upgrade` 目录执行 `./upgrade.sh --download-only`，确认发布清单、静态目标与制品校验通过，再由原有升级任务切换 Web 的 `current`。与 Tester 共用机器时保留既有全量测试锁。核对升级日志中的 `static deployment completed` 或版本一致记录，并检查以下三项。
+
+- `readlink /opt/deploy/static/orchestrator-web/current` 指向预期版本目录。
+- 线上 `/machines` 返回的入口脚本文件名和内容与新目录一致，访问脚本返回 JavaScript。
+- `/api/v1/public/version` 返回预期 Backend 版本，`/api/v1/public/ready` 返回预期迁移版本。
+
 ## 目录用途
 
 - [运行时数据分类与保留规划](../architecture/data-structure.md)

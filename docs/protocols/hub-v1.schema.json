@@ -1044,6 +1044,9 @@
         "supports_cron_history": {
           "type": "boolean"
         },
+        "credential_rotation_due": {
+          "type": "boolean"
+        },
         "supports_discovery_issues": {
           "type": "boolean"
         }

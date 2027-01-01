@@ -1917,3 +1917,82 @@ async fn cron_observation_survives_missing_schedule_and_never_sends_report_conte
     assert_eq!(count, 30);
     lab.cleanup().await;
 }
+
+#[path = "postgres/rotation.rs"]
+mod rotation;
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn admin_accepts_read_only_service_payloads_and_rejects_untrusted_options() {
+    let lab = Lab::setup().await;
+    lab.enroll("ops").await;
+    let base = "internal/hubs/ops";
+    let token = fs::read_to_string(lab.root.path().join("ops")).unwrap();
+    let caps = json!(["diagnose_instance", "get_instance_logs"]);
+    request(lab.post(&format!("{base}/heartbeat"), json!({
+        "protocol_version":"1.0","hub_version":"v1","hostname":"test","operating_system":"linux","architecture":"x86_64",
+        "adapters":[{"runtime_type":"yeying-operations","adapter_version":"1.1","capabilities":caps}]
+    })).bearer_auth(&token),200).await;
+    request(lab.http.put(format!("{}/api/v1/{base}/inventory",lab.base)).bearer_auth(&token)
+        .json(&json!({"protocol_version":"1.0","revision":1,"captured_at":Utc::now(),
+            "instances":[{"instance_id":"tester","workload_type":"service","runtime_type":"yeying-operations",
+            "observed_state":"running","observed_at":Utc::now(),"capabilities":caps}]})),200).await;
+    let issue = |operation: &str, payload: V, revision: i32| {
+        lab.post(&format!("{base}/commands"), json!({
+            "target_instance_id":"tester","runtime_type":"yeying-operations","operation":operation,
+            "operation_payload":payload,"idempotency_key":Uuid::new_v4(),"desired_revision":revision,
+            "trace_id":"tester-readiness","expires_at":Utc::now()+Duration::minutes(2)
+        })).bearer_auth("test-admin")
+    };
+    for (op, payload) in [
+        (
+            "get_instance_logs",
+            json!({"kind":"service_logs","lines":201}),
+        ),
+        (
+            "get_instance_logs",
+            json!({"kind":"service_logs","unit":"unapproved.service"}),
+        ),
+        (
+            "diagnose_instance",
+            json!({"kind":"service_diagnose","auto_recover":true}),
+        ),
+        (
+            "diagnose_instance",
+            json!({"kind":"service_logs","lines":5}),
+        ),
+    ] {
+        request(issue(op, payload, 1), 422).await;
+    }
+    for (rev, op, payload, result) in [
+        (
+            1,
+            "diagnose_instance",
+            json!({"kind":"service_diagnose","auto_recover":false}),
+            json!({"kind":"service_diagnosis","observed_state":"running","health_status":"healthy",
+         "diagnosis_code":"SERVICE_HEALTHY","port":18082,"http_path":"/healthz",
+         "journal_unit":"tester-control.service","observed_at":Utc::now()}),
+        ),
+        (
+            2,
+            "get_instance_logs",
+            json!({"kind":"service_logs","lines":5}),
+            json!({"kind":"service_logs","source":"systemd_journal","unit":"tester-control.service",
+         "lines":"","line_count":0,"truncated":false}),
+        ),
+    ] {
+        let receipt = request(issue(op, payload.clone(), rev), 202).await;
+        let claim = request(
+            lab.post(&format!("{base}/commands:claim"), json!({}))
+                .bearer_auth(&token),
+            200,
+        )
+        .await;
+        assert_eq!(claim["commands"][0]["operation_payload"], payload);
+        request(lab.post(&format!("{base}/events"),json!({"protocol_version":"1.0","after_sequence":rev-1,
+            "events":[{"type":"command","sequence":rev,"event_id":Uuid::new_v4(),"occurred_at":Utc::now(),
+            "command_id":receipt["command_id"],"attempt":1,"desired_revision":rev,"phase":"succeeded",
+            "result":result}]})).bearer_auth(&token),200).await;
+    }
+    lab.cleanup().await
+}

@@ -282,6 +282,106 @@
         ]
       }
     },
+    "/api/v1/internal/hubs/{hub_id}/credential-rotations": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Prepare rotation with the current machine token",
+        "operationId": "prepareHubCredentialRotation",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRotationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubRotationPrepared"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/internal/hubs/{hub_id}/credential-rotations:confirm": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Confirm rotation with the staged machine token",
+        "operationId": "confirmHubCredentialRotation",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRotationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubRotationConfirmed"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/internal/hubs/{hub_id}/heartbeat": {
       "post": {
         "tags": [
@@ -318,6 +418,12 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
+                  "properties": {
+                    "credential_rotation_due": {
+                      "type": "boolean",
+                      "description": "The current credential can request a staged replacement."
+                    }
+                  },
                   "title": "Response Internal Hub Heartbeat Api V1 Internal Hubs  Hub Id  Heartbeat Post"
                 }
               }
@@ -6404,6 +6510,46 @@
         ],
         "title": "HubCommandEventV1"
       },
+      "HubServiceLogsPayloadV1": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "service_logs",
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 120
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "HubServiceLogsPayloadV1",
+        "type": "object"
+      },
+      "HubServiceDiagnosePayloadV1": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "service_diagnose",
+            "type": "string"
+          },
+          "auto_recover": {
+            "const": false,
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "kind",
+          "auto_recover"
+        ],
+        "title": "HubServiceDiagnosePayloadV1",
+        "type": "object"
+      },
       "HubCommandIssueRequestV1": {
         "properties": {
           "target_instance_id": {
@@ -6491,6 +6637,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/HubCancelRunPayloadV1"
+                  },
+                  {
+                    "$ref": "#/components/schemas/HubServiceLogsPayloadV1"
+                  },
+                  {
+                    "$ref": "#/components/schemas/HubServiceDiagnosePayloadV1"
                   }
                 ],
                 "discriminator": {
@@ -6500,6 +6652,8 @@
                     "diagnose": "#/components/schemas/HubOpenClawDiagnosePayloadV1",
                     "get_logs": "#/components/schemas/HubOpenClawLogsPayloadV1",
                     "run_once": "#/components/schemas/HubRunOncePayloadV1",
+                    "service_logs": "#/components/schemas/HubServiceLogsPayloadV1",
+                    "service_diagnose": "#/components/schemas/HubServiceDiagnosePayloadV1",
                     "update_model": "#/components/schemas/HubOpenClawModelPayloadV1"
                   }
                 }
@@ -6886,6 +7040,68 @@
           "events"
         ],
         "title": "HubEventBatchRequestV1"
+      },
+      "EmptyRotationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "HubRotationPrepared": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "protocol_version": {
+            "const": "1.0"
+          },
+          "hub_id": {
+            "type": "string"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{64}$"
+          },
+          "pending_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "protocol_version",
+          "hub_id",
+          "credential_id",
+          "token",
+          "pending_until"
+        ]
+      },
+      "HubRotationConfirmed": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "protocol_version": {
+            "const": "1.0"
+          },
+          "hub_id": {
+            "type": "string"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "protocol_version",
+          "hub_id",
+          "credential_id",
+          "expires_at"
+        ]
       },
       "HubHeartbeatRequestV1": {
         "properties": {

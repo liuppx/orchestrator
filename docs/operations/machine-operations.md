@@ -36,7 +36,7 @@
 
 ## 1. 部署 Backend 和配置机器授权
 
-从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0015_machine_profiles`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
+从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0016_hub_credential_rotation`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
 
 Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中配置非默认的高熵 `HUB_SESSION_SECRET`，并按需要配置以下授权。
 
@@ -51,7 +51,7 @@ Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中�
 
 - `HUB_ENROLLMENT_ADMINS` 默认为空。列出的管理员可以签发和撤销自己的接入码，并管理自己接入的机器。其他管理员不会自动获得权限。移除管理员后，其未兑换的接入码不能再用于接入，默认的创建者权限也随之失效。移除前应先撤销未用码。
 - `HUB_MACHINE_ADOPTERS` 中的机器级授权仅允许查看该机器并确认发现服务的纳管或解除纳管，不授予接入新机器、启停服务、发布或执行任务的权限。全局接入管理员仍保留服务纳管权限。
-- `HUB_MACHINE_OPERATORS` 中若存在某个机器 ID，完全以该条目为准，即使显式配置为空数组。只有同时拥有接入权限和该机器授权的钱包才可为该预留 ID 签发接入码。已有 Hub 的凭证仍由内部管理员接口轮换。
+- `HUB_MACHINE_OPERATORS` 中若存在某个机器 ID，完全以该条目为准，即使显式配置为空数组。只有同时拥有接入权限和该机器授权的钱包才可为该预留 ID 签发接入码。已有 Hub 的凭证可由内部管理员手动轮换或按 2.3 开启自动轮换。
 - 反向代理需要将控制台 API 和 Hub 的 `POST /api/v1/internal/hubs/{hub_id}/enroll`、心跳、清单、命令、租约和事件路由转到 Backend。保留 Authorization 头，关闭接入请求和响应正文日志。凭证管理接口仍只允许受控运维网络访问。
 
 
@@ -143,11 +143,27 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 凭证会过期。轮换时先签发新凭证，再以同目录临时文件写入并原子替换 credential。Hub 每次发请求都会重新读取文件，因此保留旧凭证有效一段重叠时间即可，无须停止机器或把 token 复制到运行参数。
 
+### 2.3 自动轮换机器凭证
+
+仅为长期受管的机器开启。凭证持有者在到期前 14 天内可以换取新令牌，确认后重新计时 90 天。临时访问请使用单独签发、未列入配置的凭证。升级制品不会自动授予续期权限。
+
+1. 在受控运维网络调用管理员接口 `GET /api/v1/internal/hubs/{hub_id}/credentials`，通过状态、签发时间和最近使用时间确认在用的 `credential_id`。有多个活跃凭证且无法确定使用者时，先核实机器身份。
+2. 在 Backend 的 `.env` 设置 `HUB_CREDENTIAL_AUTO_ROTATION`，示例见[模板](../../backend/.env.template)。每个 Hub ID 只能指定一个凭证 UUID。填固定 Hub ID，显示名称可以独立变更。默认空对象关闭续期。只在中心保存该配置。
+3. 按顺序更新中心和 Hub，确认就绪接口返回 `0016_hub_credential_rotation`。反向代理放行机器的两个 [POST 接口](../openapi/README.md#机器凭证自动轮换)，保留 Authorization，禁用请求和响应正文日志。Hub 账号需要独占凭证文件和可写的持久目录，建议目录 `0700`、文件 `0600`。启用 systemd 文件保护时把该目录加入 `ReadWritePaths`。
+4. 进入窗口后，Hub 收到心跳提示并申请候选令牌，先写入凭证同目录的私有文件，持久化后再用候选令牌确认。确认成功时旧令牌失效，Hub 原子替换本地文件。管理员接口中的 `rotated_at` 会更新，`pending_until` 清空。检查心跳和清单继续前进，无须重启服务。
+
+**失败恢复和回退**
+
+- 申请响应丢失时旧令牌仍有效。候选令牌最多保留 10 分钟，且不能超过旧令牌到期时间。窗口内过期后可重新申请。轮换请求失败会退避 30 秒，仍使用可用的本机凭证同步。
+- 确认响应丢失或进程中断时保留同目录的 `.rotation-*` 文件。Hub 会在心跳前重试确认，重复确认不会延长有效期。升级和备份时按凭证保护这些文件，禁止上传到仓库。人工切换凭证前先停止 Hub，核实中心状态，以免与确认并发。
+- 删除配置条目并重载 Backend 会停止后续自动轮换。若主机丢失或怀疑泄漏，立即通过管理员接口撤销凭证 ID，已确认和待确认的令牌都会失效。凭证已过期或撤销时按 2.2 重新签发，并更新配置中的 UUID。
+- 回退旧中心前先确认没有未完成的轮换，备份当前数据库并准备匹配版本的备份。恢复历史数据库可能使轮换后的令牌失效或已撤销的授权重新出现。恢复后先核对撤销记录与机器身份，必要时重新签发，再开放访问。
+
 ## 3. 发现与纳管现有服务
 
 ### 3.1 发现活动版本目录
 
-本阶段沿用中心迁移 `0015_machine_profiles` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
+本阶段沿用中心迁移 `0016_hub_credential_rotation` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
 
 在受管机器的 `.env` 中增加一行并重启该机器上已有的 Hub。
 
@@ -235,9 +251,9 @@ HUB_DISCOVERY_RULES='[{"id":"router","unit":"yeying-router-localhost.service","s
 
 应核验目标包中 scripts/starter.sh 的命令、实际 systemd user 服务身份、健康脚本是否非交互，以及启停后的实际健康表现。只开放用户当前可执行且可回退的动作。
 
-### 3.1 Tester 服务的日志、诊断和受控重启
+### 3.5 Tester 的健康检查、诊断和日志
 
-Tester 可先作为首个受控服务接入。以下配置只登记 `tester-control.service` 的当前启动周期日志，开放只读诊断，并仅授权重启。后端仍按钱包的机器操作权限校验，Hub 只按本机清单中固定的 unit 和动作执行。
+以下清单适用于已由 `tester-control.service` 托管的 Tester。若本机已登记 `tester`，直接更新原条目。只开放健康脚本、诊断和当前系统启动周期的单元日志，Backend 按钱包的机器操作权限校验。
 
 ```toml
 [[services]]
@@ -246,13 +262,17 @@ name = "Tester"
 directory = "/opt/deploy/tester"
 port = 18082
 health_path = "/healthz"
-actions = ["restart"]
+actions = []
 health_check = true
 diagnose = true
 log_unit = "tester-control.service"
 ```
 
-先确认目标机的 `/opt/deploy/tester/scripts/starter.sh` 支持 `restart`，以及 `tester-control.service` 的 journal 可由 Hub 服务账号读取。日志命令固定使用 `/usr/bin/journalctl`，不接受 Web 端提交 unit、路径或命令参数，只读取当前主机启动周期内最近最多 200 行、16 KiB。命中密码、令牌、私钥等常见字段名的日志行会整体隐藏，超长单行也会隐藏。脱敏依赖字段标记，无法保证识别未标记的随机秘密，因此服务自身仍须避免将凭证写入日志。空日志是正常的空结果。
+确认 `systemctl show tester-control.service -p MainPID` 与本机 `/healthz` 中的 `service_pid` 一致，执行 `scripts/health-check.sh --level all` 核对控制服务和执行器。确认 journal 可由 Hub 账号读取。清单更新后预检并重启现有 Hub，在「机器运维 → 已纳管」选择该机器上的 Tester，依次执行健康检查、诊断、日志。核对健康检查成功、诊断码为 `SERVICE_HEALTHY`，日志来源为所配置的单元。
+
+**保持重启关闭**。当 systemd 通过 `Type=forking` 和 PID 文件托管 Tester 时，清单的 `restart` 会直接调用启动脚本，可能使新进程脱离原服务单元。Tester 停止脚本还会申请全量测试锁。如果正在运行全量测试，跳过维护，不要删除锁文件、强制停止或直接下发重启。生命周期变更沿用已有的受控升级流程。
+
+日志命令固定使用 `/usr/bin/journalctl`，不接受 Web 端提交 unit、路径或命令参数，只读取当前主机启动周期内最近最多 200 行、16 KiB。命中密码、令牌、私钥等常见字段名的日志行会整体隐藏，超长单行也会隐藏。脱敏依赖字段标记，无法保证识别未标记的随机秘密，因此服务自身仍须避免将凭证写入日志。空日志是正常的空结果。
 
 “诊断”只核验本机端口和清单配置的 HTTP 健康路径，不自动恢复服务。只有显式登记在 `actions` 中的动作会显示在控制台。重启动作会显示维护提示并要求操作者二次确认，提交时还要匹配最新清单版本。失败原因以固定错误码回传。被请求的有界日志会暂存在 Hub 本机的 SQLite 事件队列和 Backend 命令结果中。Backend 收到并确认后，Hub 清除本地命令缓存正文，Backend 接口最多展示 24 小时；Hub 离线时，本机待发送正文超过 24 小时也会清除。审计事件、命令时间和状态继续保留。
 

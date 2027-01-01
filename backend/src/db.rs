@@ -57,6 +57,10 @@ const STEPS: &[(&str, &str)] = &[
         "0015_machine_profiles",
         include_str!("../sql/0015_machine_profiles.sql"),
     ),
+    (
+        "0016_hub_credential_rotation",
+        include_str!("../sql/0016_hub_credential_rotation.sql"),
+    ),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut tx = app.pg()?.begin().await?;

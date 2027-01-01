@@ -214,6 +214,7 @@ __marimo__/
 *.bak.*
 # Runtime state, per-instance data, credentials, and logs are never source files.
 runtime/
+.rotation-*
 backend/operations.toml
 hub/operations.toml
 /hub/*.sqlite3*

@@ -16,11 +16,20 @@
 
 `GET /api/v1/public/machines` 包含 `profile`、`profile_revision` 和 `can_edit_profile`。仅机器操作员可以读取地址并调用 `PUT /api/v1/public/machines/{hub_id}/profile`。请求体包含当前 `expected_revision` 和完整 `profile`，省略的属性会被清除。响应包含机器 ID、保存的属性和新版本。重复保存相同内容不递增版本。仅纳管权限返回 403，未授权机器返回 404，版本冲突返回 409，格式错误或地址类别不符返回 422。属性不进入运行时目录、任务参数或 Hub 协议。
 
+## 机器凭证自动轮换
+
+`POST /api/v1/internal/hubs/{hub_id}/heartbeat` 响应中的 `credential_rotation_due=true` 表示该凭证可申请轮换。两步请求均使用空 JSON 对象，令牌通过 Bearer 传递。详见[操作和回退](../operations/machine-operations.md#23-自动轮换机器凭证)。
+
+| 路径 | 授权与行为 |
+| --- | --- |
+| POST `/api/v1/internal/hubs/{hub_id}/credential-rotations` | 当前令牌申请，返回一次性可读的候选令牌和 `pending_until`。未授权续期返回 403，未到期或已有待确认申请返回 409。 |
+| POST `/api/v1/internal/hubs/{hub_id}/credential-rotations:confirm` | 使用候选令牌确认，返回原凭证 ID 和新到期时间。用已完成轮换的当前令牌重试只返回现有到期时间。过期或已撤销的令牌返回 401。 |
+
 ## 机器接入与命令领取
 
 心跳响应包含 `supports_discovery_issues=true` 时，Hub 可在完整清单中附带 `discovery_issues`。每项限服务 ID 和固定原因码，最多 32 项，同一 ID 不能重复或与同次清单的 `discovered.<id>` 实例并存。新清单省略字段会清空上次异常。`GET /api/v1/public/machines` 按钱包授权返回机器及其异常列表，客户端按机器的 `inventory_stale` 判断时效。排查见[机器运维](../operations/machine-operations.md#3-发现与纳管现有服务)。
 
-机器运维适配器的日志和诊断回执分别使用 `service_logs` 和 `service_diagnosis`。日志正文最多 16 KiB，过期后可为空。机器命令详情仅向有操作权限的钱包返回该机器运维适配器的结果。
+内部管理员命令中，机器运维适配器的 `get_instance_logs` 使用 `service_logs` 参数，最多 200 行，单元由本机清单确定。`diagnose_instance` 使用 `service_diagnose` 参数，必须指定 `auto_recover=false`。日志和诊断回执分别使用 `service_logs` 和 `service_diagnosis`。日志正文最多 16 KiB，过期后可为空。机器命令详情仅向有操作权限的钱包返回该机器运维适配器的结果。
 
 | 操作 | 当前路径 |
 | --- | --- |

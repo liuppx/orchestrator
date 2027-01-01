@@ -4,6 +4,7 @@ pub(super) mod enrollment;
 pub(crate) mod names;
 mod observations;
 pub(crate) mod profiles;
+mod rotation;
 pub(super) use enrollment::managed;
 use protocol::{OPS, target_revision, validate_command};
 use sqlx::PgConnection;
@@ -159,6 +160,9 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
     if p == ["enroll"] {
         return enrollment::claim(r, h).await;
     }
+    if matches!(p, ["credential-rotations" | "credential-rotations:confirm"]) {
+        return rotation::handle(r, h, p == ["credential-rotations:confirm"]).await;
+    }
     let admin = matches!(p, ["credentials", ..] | ["commands", _])
         || p == ["commands"] && r.method == Method::POST;
     if admin {
@@ -167,21 +171,7 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
     let a = &r.app;
     let pg = a.pg()?;
     let b = &r.body;
-    if !admin {
-        check(
-            q("UPDATE machine_hub_credentials
-                 SET last_used_at=now() WHERE hub_id=$1 AND token_digest=$2 AND status= 'active'
-                 AND expires_at>now()")
-            .bind(h)
-            .bind(digest(r.bearer()))
-            .execute(pg)
-            .await?
-            .rows_affected()
-                == 1,
-            401,
-            "invalid Hub credential",
-        )?;
-    }
+    let rotation_due = !admin && rotation::authenticate(r, h).await?;
     if p == ["commands"] && admin {
         return issue(a, h, b, "hub-admin-token", None, None)
             .await
@@ -217,7 +207,7 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             let items: Vec<V> = scalar(
                 "SELECT to_jsonb(t) FROM (SELECT id AS credential_id, CASE WHEN status= 'active'
                  AND expires_at<=now() THEN 'expired' ELSE status END AS status, created_at,
-                 expires_at, last_used_at, revoked_at
+                 expires_at, last_used_at, revoked_at, rotated_at, pending_until
                  FROM machine_hub_credentials
                  WHERE hub_id=$1 ORDER BY created_at DESC) t",
             )
@@ -229,7 +219,8 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
         ["credentials", cid, "revoke"] => {
             check(
                 q("UPDATE machine_hub_credentials
-                     SET status= 'revoked', revoked_at=coalesce(revoked_at, now())
+                     SET status= 'revoked', revoked_at=coalesce(revoked_at, now()),
+                         pending_digest=NULL, pending_until=NULL
                      WHERE hub_id=$1 AND id=$2")
                 .bind(h)
                 .bind(cid)
@@ -270,7 +261,7 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
                 "protocol_version":"1.0","server_time":now,
                 "heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,
                 "supports_cron_observation":true,"supports_cron_history":true,
-                "supports_discovery_issues":true
+                "supports_discovery_issues":true,"credential_rotation_due":rotation_due
             })
         }
         ["inventory"] => {

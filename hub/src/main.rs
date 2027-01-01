@@ -38,6 +38,7 @@ mod enrollment;
 mod journal;
 mod operations;
 mod resources;
+mod rotation;
 mod runtimes;
 mod singleton;
 
@@ -110,6 +111,7 @@ struct Client {
     dir: PathBuf,
     db: PathBuf,
     credential: PathBuf,
+    rotation_retry: Option<tokio::time::Instant>,
     ops: Option<operations::Operations>,
     discovery: Option<Arc<discovery::Discovery>>,
     adapters: Vec<V>,
@@ -184,6 +186,7 @@ async fn main() -> A<()> {
         dir,
         db,
         credential,
+        rotation_retry: None,
         ops,
         adapters: vec![],
         sampler: Default::default(),
