@@ -13,6 +13,7 @@ import { MachineEnrollment } from './machine-enrollment'
 import { actionName, connection, observed, permissions, sourceLabel } from './machine-labels'
 import { DiscoveryWarning, ServiceDirectory, ServiceViews } from './service-directory'
 import type { DirectoryView, ServiceTarget } from './service-directory'
+import { MachineRename } from './machine-rename'
 import { ResourceStrip } from './machine-resources'
 import './machines.css'
 
@@ -55,7 +56,8 @@ function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
   return (
     <dialog className="machine-confirm" ref={dialog} onCancel={cancel} aria-labelledby="confirm-operation">
       <h2 id="confirm-operation">确认{label}「{item.display_name}」？</h2>
-      <p>目标机器 <strong>{machine.id}</strong>　{machine.hostname}</p>
+      <p>目标机器 <strong>{machine.display_name ?? machine.id}</strong></p>
+      <p>Hub ID　{machine.id}　{machine.hostname}</p>
       {item.service_source && <p>服务来源　{sourceLabel(item)}</p>}
       {operation === 'adopt_service' && <>
         <p>纳管后允许 <strong>{permissions(item)}</strong></p>
@@ -76,8 +78,8 @@ function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
   )
 }
 
-function MachineDetail({ machine, wallet, stale, focus }: {
-  machine: Machine; wallet: string | null; stale: boolean; focus?: ServiceTarget
+function MachineDetail({ machine, wallet, stale, focus, onRenamed }: {
+  machine: Machine; wallet: string | null; stale: boolean; focus?: ServiceTarget; onRenamed?: () => void
 }) {
   const { history, resources, dispatch } = useMachineOperations(wallet, machine.id)
   const [intent, setIntent] = useState<Intent | null>(null)
@@ -121,7 +123,15 @@ function MachineDetail({ machine, wallet, stale, focus }: {
     <div className="machine-detail">
       <section className="surface-section">
         <div className="machine-title">
-          <div><h2>{machine.id}</h2><p>{[machine.hostname, details].filter(Boolean).join(' · ')}</p></div>
+          <div>
+            <div className="machine-name">
+              <h2>{machine.display_name ?? machine.id}</h2>
+              {machine.can_rename && onRenamed && <MachineRename machine={machine} wallet={wallet}
+                disabled={stale || !!busy || dispatch.isPending} onSaved={onRenamed} />}
+            </div>
+            <p>Hub ID　{machine.id}{machine.hostname && machine.hostname !== machine.id && ' · 主机名 ' + machine.hostname}</p>
+            {details && <p>{details}</p>}
+          </div>
           <div><Badge variant={!stale && machine.status === 'online' ? 'success' : 'muted'}>{stale ? '连接未知' : connection[machine.status]}</Badge>
             <p>{machine.last_seen_at ? '最近心跳 ' + time.format(new Date(machine.last_seen_at)) : '等待首次心跳'}</p>
           </div>
@@ -261,7 +271,7 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
     setFocus(null)
     setView(next)
   }
-  const filtered = machines.filter((m) => [m.id, m.hostname, ...m.workloads.map((item) => item.display_name),
+  const filtered = machines.filter((m) => [m.id, m.display_name, m.hostname, ...m.workloads.map((item) => item.display_name),
     ...(m.discovery_issues ?? []).map((issue) => issue.service_id)]
     .some((value) => value?.toLowerCase().includes(search.toLowerCase().trim())))
   const current = filtered.find((item) => item.id === selectedId) ?? filtered[0]
@@ -288,7 +298,7 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
       {!!machines.length && view !== 'machines' && (focus ? <>
         <div className="service-return">
           <Button variant="outline" size="sm" onClick={() => setFocus(null)}><ArrowLeft size={15} />返回列表</Button>
-          <strong>{focus.name}</strong><span>／</span>{focus.hub}
+          <strong>{focus.name}</strong><span>／</span>{focusedMachine?.display_name ?? focus.hub}
         </div>
         {focusedMachine
           ? <MachineDetail key={JSON.stringify([focus.hub, focus.instance])}
@@ -302,7 +312,7 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
           <div className="machine-search"><Input aria-label="查找机器、服务或任务" placeholder="查找机器、服务或任务" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
           {filtered.map((m) => <button key={m.id} aria-pressed={current?.id === m.id} onClick={() => setSelectedId(m.id)}>
             <Server className="h-4 w-4" />
-            <div><strong>{m.id}</strong><p>{query.isError ? '连接未知' : connection[m.status]} · {m.workloads.filter((item) => item.workload_type === 'service' && item.management !== 'candidate').length} 个服务 · {m.workloads.filter((item) => item.workload_type === 'task').length} 个任务</p>
+            <div><strong>{m.display_name ?? m.id}</strong>{m.display_name && m.display_name !== m.id && <p>{m.id}</p>}<p>{query.isError ? '连接未知' : connection[m.status]} · {m.workloads.filter((item) => item.workload_type === 'service' && item.management !== 'candidate').length} 个服务 · {m.workloads.filter((item) => item.workload_type === 'task').length} 个任务</p>
               {m.workloads.some((item) => item.management === 'candidate') && <p className="machine-permissions">
                 {m.workloads.filter((item) => item.management === 'candidate').length} 个待纳管
               </p>}
@@ -312,7 +322,8 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
           </button>)}
           {!current && <div className="empty-state">没有匹配的机器</div>}
         </aside>
-        {current && <MachineDetail key={current.id} machine={current} wallet={wallet} stale={query.isError} />}
+        {current && <MachineDetail key={current.id} machine={current} wallet={wallet} stale={query.isError}
+          onRenamed={() => { setSelectedId(current.id); setSearch('') }} />}
       </div>}
     </div>
   )

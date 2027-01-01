@@ -76,6 +76,7 @@ function matchesFilter(instance: RuntimeInstance, filter: StatusFilter) {
 export function RuntimePage() {
   const query = useRuntimeInstances()
   const hubsQuery = useRuntimeHubs()
+  const hubName = (id?: string | null) => hubsQuery.data?.items.find((hub) => hub.id === id)?.display_name ?? id ?? '未分配'
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -133,7 +134,7 @@ export function RuntimePage() {
         {hubsQuery.data?.items.map((hub) => (
           <div className="hub-row" key={hub.id}>
             <span className={`hub-state-mark hub-state-${hub.status}`} aria-hidden="true" />
-            <div className="hub-row-copy"><strong>{hub.id}</strong><span>{hub.adapter_count} 个 Adapter · {hub.instance_count} 个实例{hub.runtime_types.length ? ` · ${hub.runtime_types.map(runtimeLabel).join(' / ')}` : ''}</span></div>
+            <div className="hub-row-copy"><strong>{hub.display_name ?? hub.id}</strong><span>{hub.display_name && hub.display_name !== hub.id && hub.id + ' · '}{hub.adapter_count} 个 Adapter · {hub.instance_count} 个实例{hub.runtime_types.length ? ` · ${hub.runtime_types.map(runtimeLabel).join(' / ')}` : ''}</span></div>
             <span className={`hub-state-label hub-state-label-${hub.status}`}>{hubStateLabel(hub.status)}</span>
             <span className="hub-seen">{hub.last_seen_at ? new Date(hub.last_seen_at).toLocaleTimeString() : '未上报'}</span>
           </div>
@@ -172,7 +173,7 @@ export function RuntimePage() {
               {filtered.map((instance) => (
                 <tr key={instance.id} className={selected?.id === instance.id ? 'selected-row' : ''}>
                   <td><button className="instance-name" type="button" onClick={() => setSelectedId(instance.id)}>{instance.name}<small>{instance.id}</small></button></td>
-                  <td><div className="hub-cell"><strong>{instance.hub_id ?? '未分配'}</strong><span><CommandIcon status={instance.latest_command_status} />{commandStateLabel(instance.latest_command_status)}</span></div></td>
+                  <td><div className="hub-cell"><strong>{hubName(instance.hub_id)}</strong><span><CommandIcon status={instance.latest_command_status} />{commandStateLabel(instance.latest_command_status)}</span></div></td>
                   <td>{runtimeLabel(instance.runtime_type)}</td>
                   <td><div className="state-pair"><span>{workloadLabel(instance.workload_type)}</span>{instance.deployment_mode === 'scheduled' ? <Badge variant="muted"><CalendarClock className="mr-1 h-3 w-3" aria-hidden="true" />定时任务</Badge> : null}</div></td>
                   <td>
@@ -239,7 +240,7 @@ export function RuntimePage() {
                 </Badge>
               </div>
               <div className="runtime-mobile-meta">
-                <div><span>机器 Hub</span><strong>{instance.hub_id ?? '未分配'}</strong></div>
+                <div><span>机器 Hub</span><strong>{hubName(instance.hub_id)}</strong></div>
                 <div><span>运行时</span><strong>{runtimeLabel(instance.runtime_type)} / {workloadLabel(instance.workload_type)}</strong></div>
                 {instance.deployment_mode === 'scheduled' ? <div><span>计划</span><strong>{scheduleLabel(instance.schedule)} · {scheduleEnabled(instance) ? '已启用' : '未启用'}</strong></div> : null}
                 <div><span>最近命令</span><strong><CommandIcon status={instance.latest_command_status} />{commandStateLabel(instance.latest_command_status)}</strong></div>
@@ -279,7 +280,7 @@ export function RuntimePage() {
             {selected.deployment_mode === 'scheduled' ? <div><span>调度计划</span><strong>{scheduleLabel(selected.schedule)}</strong></div> : null}
             <div><span>期望状态</span><strong>{selected.deployment_mode === 'scheduled' ? (scheduleEnabled(selected) ? '计划已启用' : '计划未启用') : stateLabel(selected.desired_state)}</strong></div>
             <div><span>观测状态</span><strong>{selected.deployment_mode === 'scheduled' ? (selected.schedule_executed ? `上次运行${runStateLabel(selected.latest_run_state)}` : '尚未运行') : stateLabel(selected.observed_state)}</strong></div>
-            <div><span>机器 Hub</span><strong>{selected.hub_id ?? '未分配'} · {hubStateLabel(selected.hub_status)}</strong></div>
+            <div><span>机器 Hub</span><strong>{hubName(selected.hub_id)} · {hubStateLabel(selected.hub_status)}</strong></div>
             <div><span>最近命令</span><strong>{commandStateLabel(selected.latest_command_status)}</strong></div>
             {selected.endpoint ? <div><span>本机地址</span><code>{selected.endpoint}</code></div> : null}
             {selected.runtime_type === 'openclaw' ? <div><span>诊断建议</span><strong>{diagnoseQuery.data?.recommended_action || (diagnoseQuery.isLoading ? '检查中…' : '暂无')}</strong></div> : null}

@@ -145,7 +145,7 @@ export function CreateTaskPanel() {
               <Select id="task-target-hub" {...form.register('target_hub_id', { required: hostHubs.length > 1 })}>
                 <option value="">{hostHubs.length > 1 ? '请选择一台机器' : '自动选择'}</option>
                 {hostHubs.map((hub) => (
-                  <option key={hub.id} value={hub.id}>{hub.id}</option>
+                  <option key={hub.id} value={hub.id}>{hub.display_name && hub.display_name !== hub.id ? hub.display_name + ' · ' + hub.id : hub.id}</option>
                 ))}
               </Select>
             </div>

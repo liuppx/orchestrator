@@ -371,7 +371,7 @@ pub(super) async fn handle(r: &Request, p: &[&str], w: &str) -> Result<Response>
                 .map(|v| &v["runtime_type"])
                 .collect();
             items.push(json!({
-                "id": h["id"],
+                "id": h["id"], "display_name":hubs::names::display(&h),
                 "status": if h["status"]=="online"&&!hubs::online(a,&h){"offline"}else{text(&h["status"])},
                 "last_seen_at": h["last_seen_at"],
                 "instance_count": n,

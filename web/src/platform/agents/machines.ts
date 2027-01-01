@@ -74,6 +74,8 @@ export type DiscoveryIssue = {
 
 export type Machine = {
   id: string
+  display_name?: string
+  can_rename?: boolean
   status: string
   hostname: string | null
   operating_system: string | null
@@ -120,6 +122,20 @@ export function useMachines(wallet: string | null) {
     refetchInterval: 6000,
     refetchOnWindowFocus: 'always',
     retry: false,
+  })
+}
+
+export function useRenameMachine(wallet: string | null, id: string) {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { display_name: string; expected_name: string }) =>
+      api<{ id: string; display_name: string }>('/api/v1/public/machines/' + encodeURIComponent(id) + '/name',
+        { method: 'PUT', body: JSON.stringify(body) }),
+    retry: false,
+    onSettled: () => Promise.all([
+      cache.invalidateQueries({ queryKey: ['machines', wallet] }),
+      cache.invalidateQueries({ queryKey: ['runtime', 'hubs'] }),
+    ]),
   })
 }
 

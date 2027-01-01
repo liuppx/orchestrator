@@ -2054,6 +2054,68 @@
         ]
       }
     },
+    "/api/v1/public/machines/{hub_id}/name": {
+      "put": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Rename a machine without changing its Hub ID",
+        "operationId": "renameMachine",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineRename"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved machine name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "display_name"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "display_name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
+    },
     "/api/v1/public/machines/{hub_id}/activity": {
       "get": {
         "tags": [
@@ -8462,8 +8524,34 @@
         ],
         "title": "MachineAction"
       },
+      "MachineRename": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "display_name",
+          "expected_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]{0,11}-[a-z][a-z0-9]{0,23}-(0[1-9]|[1-9][0-9])$"
+          },
+          "expected_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
       "MachineView": {
         "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "can_rename": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -8820,6 +8908,9 @@
       },
       "RuntimeHubView": {
         "properties": {
+          "display_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string",
             "title": "Id"

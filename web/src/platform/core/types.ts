@@ -240,6 +240,7 @@ export type RuntimeInstanceListResponse = {
 
 export type RuntimeHub = {
   id: string
+  display_name?: string
   status: string
   last_seen_at: string | null
   adapter_count: number

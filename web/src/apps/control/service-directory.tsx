@@ -75,7 +75,7 @@ export function ServiceDirectory({ machines, view, stale, search, onSearch, sele
   const term = search.trim().toLowerCase()
   const rows = machines.flatMap((machine) => entries(machine, view))
     .filter(({ hub, name, machine, item, instance }) =>
-      [hub, name, machine.hostname, instance, item?.runtime_version, item?.service_unit]
+      [hub, name, machine.display_name, machine.hostname, instance, item?.runtime_version, item?.service_unit]
         .some((value) => value?.toLowerCase().includes(term)))
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN') || a.hub.localeCompare(b.hub))
   return <section className="surface-section service-directory">
@@ -97,7 +97,7 @@ export function ServiceDirectory({ machines, view, stale, search, onSearch, sele
       return <button key={JSON.stringify([hub, instance])} className="service-row"
         onClick={() => select({ hub, name, instance })}>
         <span><strong>{name}</strong><small>{item ? sourceLabel(item) : '本机发现规则'}</small></span>
-        <span>{hub}<small>{stale ? '连接未知' : connection[machine.status]}</small></span>
+        <span>{machine.display_name ?? hub}<small>{machine.display_name && machine.display_name !== hub && hub + ' · '}{stale ? '连接未知' : connection[machine.status]}</small></span>
         {item ? <>
           <span><code>{item.runtime_version ?? '—'}</code>
             <small className={!historical && ['error', 'degraded'].includes(item.observed_state) ? 'is-problem' : ''}>

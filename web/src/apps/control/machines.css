@@ -178,3 +178,9 @@
   .service-views { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
   .service-views button { flex-direction: column; gap: 4px; padding-block: 6px; font-size: 12px; }
 }
+
+.machine-title .machine-name > button { height: 30px; padding: 0 8px; color: var(--healthy); font-size: 12px; }
+.machine-rename form { font-size: 14px; font-weight: 400; }
+.machine-rename label { display: block; margin: 18px 0 6px; font-weight: 550; }
+.machine-rename footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.machine-rename p[role=alert] { color: var(--failure); }

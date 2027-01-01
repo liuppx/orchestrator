@@ -207,7 +207,7 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
         .collect();
     let resources = metrics(&meta["resources"]);
     json!({
-        "id": row["id"], "status": status, "last_seen_at": row["last_seen_at"],
+        "id": row["id"], "display_name": names::display(row), "can_rename":operator, "status": status, "last_seen_at": row["last_seen_at"],
         "hostname": meta["hostname"], "operating_system": meta["operating_system"],
         "architecture": meta["architecture"], "hub_version": meta["hub_version"],
         "protocol_version": meta["protocol_version"],

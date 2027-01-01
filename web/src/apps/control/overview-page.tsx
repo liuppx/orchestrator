@@ -151,7 +151,7 @@ export function OverviewPage() {
             {hubs.slice(0, 4).map((hub) => (
               <div className="hub-row" key={hub.id}>
                 <span className={'hub-state-mark hub-state-' + hub.status} aria-hidden="true" />
-                <div className="hub-row-copy"><strong>{hub.id}</strong><span>{hub.adapter_count} 个 Adapter · {hub.instance_count} 个实例</span></div>
+                <div className="hub-row-copy"><strong>{hub.display_name ?? hub.id}</strong><span>{hub.display_name && hub.display_name !== hub.id && hub.id + ' · '}{hub.adapter_count} 个 Adapter · {hub.instance_count} 个实例</span></div>
                 <span className={'hub-state-label hub-state-label-' + hub.status}>{hub.status === 'online' ? '在线' : hub.status === 'offline' ? '离线' : '未知'}</span>
               </div>
             ))}

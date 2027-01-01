@@ -1244,6 +1244,99 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
 
 #[tokio::test]
 #[ignore = "isolated PostgreSQL"]
+async fn machine_rename_preserves_identity_across_startup_and_heartbeat() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    lab.enroll("other").await;
+    let initial = App::new(
+        HashMap::from([
+            ("HUB_DATABASE_URL".into(), lab.url.clone()),
+            (
+                "HUB_MACHINE_INITIAL_NAMES".into(),
+                json!({"ops":"prod-router-01","other":"prod-router-02"}).to_string(),
+            ),
+        ]),
+        lab.root.path().into(),
+    )
+    .unwrap();
+    db::migrate(&initial).await.unwrap();
+    let list = || lab.get("public/machines").header("cookie", &cookie);
+    let machines = request(list(), 200).await;
+    assert_eq!(machines[0]["display_name"], "prod-router-01");
+    assert_eq!(machines[0]["can_rename"], true);
+    let rename = |hub: &str, old: &str, new: &str| {
+        lab.http
+            .put(format!("{}/api/v1/public/machines/{hub}/name", lab.base))
+            .header("cookie", &cookie)
+            .json(&json!({"expected_name":old,"display_name":new}))
+    };
+    request(rename("other", "prod-router-02", "prod-router-03"), 404).await;
+    for bad in [
+        "prod-router-00",
+        "Admin",
+        "bad name",
+        "prod-x-1",
+        "prod-X-02",
+    ] {
+        request(rename("ops", "prod-router-01", bad), 422).await;
+    }
+    request(rename("ops", "prod-router-01", "prod-router-02"), 409).await;
+    request(rename("ops", "prod-router-01", "prod-control-01"), 200).await;
+    request(rename("ops", "prod-router-01", "prod-control-02"), 409).await;
+    request(rename("ops", "prod-control-01", "prod-control-01"), 200).await;
+    db::migrate(&initial).await.unwrap();
+    lab.cycle("ops", &[]).await;
+    for name in ["machines", "runtime/hubs"] {
+        let data = request(
+            lab.get(&format!("public/{name}")).header("cookie", &cookie),
+            200,
+        )
+        .await;
+        let hub = if name == "machines" {
+            &data[0]
+        } else {
+            &data["items"][0]
+        };
+        assert_eq!(hub["display_name"], "prod-control-01");
+        assert_eq!(hub["id"], "ops");
+        assert_eq!(hub["status"], "online");
+    }
+    let changes: Vec<V> =
+        scalar("SELECT metadata_json FROM audit_events WHERE action='machine.rename' AND actor=$1")
+            .bind(WALLET)
+            .fetch_all(&lab.pg)
+            .await
+            .unwrap();
+    assert_eq!(
+        changes,
+        vec![json!({"previous":"prod-router-01","display_name":"prod-control-01"})]
+    );
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn machine_rename_rejects_adopter_without_operator_rights() {
+    let lab = Lab::with_service_adopter(false, "other", Some(WALLET)).await;
+    lab.enroll("ops").await;
+    let cookie = lab.login().await;
+    let view = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    assert_eq!(view[0]["can_rename"], false);
+    assert_eq!(view[0]["display_name"], "ops");
+    request(
+        lab.http
+            .put(format!("{}/api/v1/public/machines/ops/name", lab.base))
+            .header("cookie", &cookie)
+            .json(&json!({"expected_name":"ops","display_name":"prod-app-01"})),
+        403,
+    )
+    .await;
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
 async fn service_logs_are_accepted_only_for_machine_commands_and_bounded() {
     let lab = Lab::setup().await;
     let cookie = lab.login().await;

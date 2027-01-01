@@ -8,6 +8,10 @@
 - `/api/v1/internal/` 仅允许受信服务和受管机器按路径、方法访问。Hub 使用机器 Bearer 凭证，首次兑换使用一次性接入码。签发机器凭证、调试指令等路径要求独立管理员凭证，不能向公网或浏览器开放。Project 和 worker 使用各自服务凭证。新建运营管理能力应使用独立的 admin 路径、操作者身份与审计。
 - 响应头 `X-Request-Id` 由后端生成。错误体保留 v1 数值 `code` 和 `detail`，新增同值 `request_id` 及可用于程序判断的 `error_code`。客户端按 HTTP 状态和 `error_code` 处理，`message` 用于展示。例如 401 对应 UNAUTHORIZED，403 对应 FORBIDDEN，409 对应 CONFLICT，422 对应 INVALID_ARGUMENT，503 对应 SERVICE_UNAVAILABLE。
 
+## 机器名称
+
+`GET /api/v1/public/machines` 返回 `display_name` 和 `can_rename`，运行时机器目录也返回 `display_name`。未命名时显示 Hub ID。目标机器操作员通过 `PUT /api/v1/public/machines/{hub_id}/name` 提交当前显示名 `expected_name` 和新名称 `display_name`，返回固定的 `id` 和保存的 `display_name`。命名规则见[机器运维](../operations/machine-operations.md#机器命名)。名称已被占用或原名称已变更时返回 409，刷新后再提交。只有纳管权限时返回 403，未授权机器返回 404，格式校验失败返回 422。
+
 ## 机器接入与命令领取
 
 心跳响应包含 `supports_discovery_issues=true` 时，Hub 可在完整清单中附带 `discovery_issues`。每项限服务 ID 和固定原因码，最多 32 项，同一 ID 不能重复或与同次清单的 `discovered.<id>` 实例并存。新清单省略字段会清空上次异常。`GET /api/v1/public/machines` 按钱包授权返回机器及其异常列表，客户端按机器的 `inventory_stale` 判断时效。排查见[机器运维](../operations/machine-operations.md#3-发现与纳管现有服务)。

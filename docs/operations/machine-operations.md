@@ -17,9 +17,17 @@
 
 `deploy_instance` 仅允许本机显式清单中固定的目标版本。Router Gateway 可使用内置单服务发布工具，其余服务由本机批准的 `deploy_script` 负责制品核验和回退。不要把批量升级入口注册为单服务发布脚本。
 
+## 机器命名
+
+在「机器运维 → 机器」选择目标，核对 Hub ID 与主机名，点击「重命名」。拥有该机器操作权限的钱包可修改显示名称，只有服务纳管权限的钱包可查看。更名对所有获授权的用户生效。机器离线也能改名，Hub 无需重启。
+
+名称使用 `环境-主要角色-序号`，例如 `prod-control-01`、`prod-router-01`、`prod-router-02`。环境最多 12 位，角色最多 24 位，两者均以小写字母开头，可含小写字母和数字。序号从 01 到 99。同一环境中按主要职责编号，避免写入易变化的 IP、版本或个人信息。多服务机器按主要用途命名，具体清单在「全部服务」查看。
+
+机器列表和服务列表均可按显示名或 Hub ID 查找。确认操作时请同时核对两者。权限配置、接入凭证和命令始终使用原 Hub ID。主机名由系统上报，改显示名不会修改它。批量初始化见[中心配置](configuration.md)。
+
 ## 1. 部署 Backend 和配置机器授权
 
-从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0013_cron_reports`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
+从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0014_machine_names`，更新 Backend 和 Web 后再逐台更新 Hub。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
 
 Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中配置非默认的高熵 `HUB_SESSION_SECRET`，并按需要配置以下授权。
 
@@ -130,7 +138,7 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 ### 3.1 发现活动版本目录
 
-本阶段沿用中心迁移 `0013_cron_reports` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
+本阶段沿用中心迁移 `0014_machine_names` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
 
 在受管机器的 `.env` 中增加一行并重启该机器上已有的 Hub。
 
