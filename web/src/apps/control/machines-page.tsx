@@ -4,7 +4,7 @@ import { ChevronRight, History, RefreshCw, Server } from 'lucide-react'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
-import { isActive, useMachineOperations, useMachines } from '../../platform/agents/machines'
+import { isActive, useMachineCommand, useMachineOperations, useMachines } from '../../platform/agents/machines'
 import type { Machine, MachineEvent, MachineOperation, Workload } from '../../platform/agents/machines'
 import { usePlatformSession } from '../../platform/auth/queries'
 import { scheduleLabel } from '../../platform/core/schedule'
@@ -17,6 +17,7 @@ const operationNames = {
   adopt_service: '纳管', unmanage_service: '解除纳管',
   inspect_instance: '健康检查', start_instance: '启动', stop_instance: '停止', restart_instance: '重启',
   deploy_instance: '部署', run_instance_once: '立即运行', schedule: '定时执行',
+  get_instance_logs: '查看日志', diagnose_instance: '诊断',
 }
 const connection: Record<string, string> = { online: '在线', offline: '离线', pending: '待连接' }
 const resultNames: Record<string, string> = {
@@ -121,6 +122,8 @@ function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
 function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: string | null; stale: boolean }) {
   const { history, resources, dispatch } = useMachineOperations(wallet, machine.id)
   const [intent, setIntent] = useState<Intent | null>(null)
+  const [readCommand, setReadCommand] = useState<{ id: string; operation: 'get_instance_logs' | 'diagnose_instance' } | null>(null)
+  const command = useMachineCommand(wallet, machine.id, readCommand?.id, Boolean(readCommand))
   const events = history.data ?? []
   const busy = events.find(isActive)
   const outdated = stale || machine.status !== 'online' || machine.inventory_stale !== false
@@ -134,6 +137,21 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
       target_revision: intent.item.target_revision, request_id: intent.requestId,
     })
     setIntent(null)
+  }
+  async function invoke(item: Workload, operation: MachineOperation) {
+    const requestId = crypto.randomUUID()
+    if (operation === 'get_instance_logs' || operation === 'diagnose_instance') {
+      setReadCommand(null)
+      try {
+        const receipt = await dispatch.mutateAsync({ operation, target_instance_id: item.instance_id, target_revision: item.target_revision, request_id: requestId })
+        setReadCommand({ id: receipt.command_id, operation })
+      } catch {
+        // Shared mutation state renders the error in the machine detail.
+      }
+      return
+    }
+    setReadCommand(null)
+    setIntent({ item, operation, requestId })
   }
   return (
     <div className="machine-detail">
@@ -154,6 +172,25 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
         </div>
         {busy && <div className="machine-notice" role="status">{actionName(busy.operation, machine.workloads.find((item) => item.instance_id === busy.instance_id))} · {resultNames[busy.status]}，完成后自动更新。</div>}
         {dispatch.isPending && <div role="status" className="machine-notice">正在提交操作…</div>}
+        {readCommand?.operation === 'get_instance_logs' && <section className="machine-result" aria-live="polite">
+          <div className="section-heading"><h3>服务日志</h3>{command.data ? <Badge variant={command.data.status === 'succeeded' ? 'success' : 'muted'}>{resultNames[command.data.status] ?? command.data.status}</Badge> : <Badge variant="muted">{command.isError ? '读取失败' : '查询中'}</Badge>}</div>
+          {command.isError && <p role="alert">无法读取日志结果，请检查执行记录。</p>}
+          {command.data?.status === 'succeeded' && command.data.result && <>
+            <p>{String(command.data.result.unit ?? '')} · {Number(command.data.result.line_count ?? 0)} 行{command.data.result.truncated ? ' · 已截断' : ''}</p>
+            <pre>{String(command.data.result.lines ?? '') || '该服务当前启动周期没有日志。'}</pre>
+          </>}
+          {command.data?.status === 'succeeded' && !command.data.result && <p>日志正文已超过保留时限，请重新读取。</p>}
+          {command.data && ['failed', 'rejected', 'unknown', 'expired'].includes(command.data.status) && <p role="alert">读取失败{command.data.error_code ? ' · ' + command.data.error_code : ''}</p>}
+        </section>}
+        {readCommand?.operation === 'diagnose_instance' && <section className="machine-result" aria-live="polite">
+          <div className="section-heading"><h3>服务诊断</h3>{command.data ? <Badge variant={command.data.status === 'succeeded' ? 'success' : 'muted'}>{resultNames[command.data.status] ?? command.data.status}</Badge> : <Badge variant="muted">{command.isError ? '读取失败' : '查询中'}</Badge>}</div>
+          {command.data?.status === 'succeeded' && command.data.result && <p>
+            {String(command.data.result.diagnosis_code ?? '诊断完成')} · {String(command.data.result.health_status ?? '状态未知')}
+            {command.data.result.port ? ' · 本机端口 ' + String(command.data.result.port) : ''}
+          </p>}
+          {command.isError && <p role="alert">无法读取诊断结果，请检查执行记录。</p>}
+          {command.data && ['failed', 'rejected', 'unknown', 'expired'].includes(command.data.status) && <p role="alert">诊断未完成{command.data.error_code ? ' · ' + command.data.error_code : ''}</p>}
+        </section>}
         {dispatch.error && <div role="alert" className="inline-error">
           {dispatch.error.message}。操作结果需要核实时，请先更新执行记录。
           <Button variant="outline" size="sm" onClick={async () => {
@@ -199,7 +236,7 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
                   {item.capabilities.map((action) =>
                     <Button key={action} size="sm" disabled={disabled || expired}
                       variant={action === 'adopt_service' || action === 'deploy_instance' ? 'default' : action === 'unmanage_service' ? 'ghost' : 'outline'}
-                      onClick={() => setIntent({ item, operation: action, requestId: crypto.randomUUID() })}>
+                      onClick={() => invoke(item, action)}>
                       {actionName(action, item)}
                     </Button>)}
                 </div>

@@ -4435,6 +4435,66 @@
           }
         ]
       }
+    },
+    "/api/v1/public/machines/{hub_id}/commands/{command_id}": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Read Machine Command Result",
+        "operationId": "public_machine_command_result",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
+          },
+          {
+            "name": "command_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Command Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Command status and bounded service result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineCommandDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Command unavailable or not authorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -8333,7 +8393,9 @@
               "restart_instance",
               "run_instance_once",
               "adopt_service",
-              "unmanage_service"
+              "unmanage_service",
+              "get_instance_logs",
+              "diagnose_instance"
             ],
             "title": "Operation"
           },
@@ -9965,6 +10027,203 @@
             "pattern": "^[a-f0-9]{64}$"
           }
         }
+      },
+      "MachineCommandDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "succeeded",
+              "failed",
+              "rejected",
+              "unknown",
+              "expired",
+              "superseded"
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineServiceLogsResult"
+              },
+              {
+                "$ref": "#/components/schemas/MachineServiceDiagnosisResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "command_id",
+          "instance_id",
+          "operation",
+          "status",
+          "result",
+          "error_code",
+          "updated_at"
+        ],
+        "title": "MachineCommandDetail"
+      },
+      "MachineServiceLogsResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "service_logs",
+            "type": "string"
+          },
+          "source": {
+            "const": "systemd_journal",
+            "type": "string"
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._@-]+\\.service$"
+          },
+          "lines": {
+            "type": "string",
+            "maxLength": 16384
+          },
+          "line_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "unit",
+          "lines",
+          "line_count",
+          "truncated"
+        ],
+        "title": "MachineServiceLogsResult"
+      },
+      "MachineServiceDiagnosisResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "service_diagnosis",
+            "type": "string"
+          },
+          "observed_state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "stopped",
+              "degraded",
+              "not_installed",
+              "unknown",
+              "error",
+              "starting",
+              "busy",
+              "completed"
+            ]
+          },
+          "health_status": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "unhealthy",
+              "unknown"
+            ]
+          },
+          "diagnosis_code": {
+            "type": "string",
+            "enum": [
+              "SERVICE_NOT_INSTALLED",
+              "SERVICE_UNHEALTHY",
+              "SERVICE_STOPPED",
+              "SERVICE_HEALTHY",
+              "SERVICE_STATE_UNKNOWN"
+            ]
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "http_path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "journal_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "observed_state",
+          "health_status",
+          "diagnosis_code",
+          "port",
+          "http_path",
+          "journal_unit",
+          "observed_at"
+        ],
+        "title": "MachineServiceDiagnosisResult"
       }
     },
     "securitySchemes": {

@@ -287,6 +287,33 @@ fn protocol_validate_payloads() {
         )
         .is_err()
     );
+    protocol::validate_command(&json!({
+        "runtime_type": protocol::OPS,
+        "operation": "get_instance_logs",
+        "operation_payload": {"kind":"service_logs","lines":120}
+    }))
+    .unwrap();
+    protocol::validate_command(&json!({
+        "runtime_type": protocol::OPS,
+        "operation": "diagnose_instance",
+        "operation_payload": {"kind":"service_diagnose","auto_recover":false}
+    }))
+    .unwrap();
+    assert!(
+        protocol::schema(
+            "HubServiceLogsPayloadV1",
+            &json!({"kind":"service_logs","lines":201})
+        )
+        .is_err()
+    );
+    assert!(
+        protocol::validate_command(&json!({
+            "runtime_type": "codex",
+            "operation": "diagnose_instance",
+            "operation_payload": {"kind":"service_diagnose","auto_recover":false}
+        }))
+        .is_err()
+    );
 }
 #[test]
 fn schedule_validation() {

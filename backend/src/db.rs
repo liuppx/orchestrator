@@ -78,6 +78,34 @@ pub async fn migrate(app: &App) -> anyhow::Result<()> {
     tx.commit().await?;
     Ok(())
 }
+/// Remove explicitly requested service log bodies after the short display window.
+/// Command records and their status remain available for audit.
+pub async fn purge_service_log_results(app: &App) -> anyhow::Result<()> {
+    let Some(pool) = &app.pool else {
+        return Ok(());
+    };
+    let mut tx = pool.begin().await?;
+    q("UPDATE machine_hub_events AS e
+         SET payload=jsonb_set(e.payload, '{result}', 'null'::jsonb, true)
+         FROM machine_hub_commands AS c
+         WHERE e.hub_id=c.hub_id AND e.payload->>'command_id'=c.id
+           AND c.operation='get_instance_logs'
+           AND c.updated_at < now()-interval '24 hours'
+           AND e.payload ? 'result'
+           AND e.payload->'result' IS DISTINCT FROM 'null'::jsonb")
+    .execute(&mut *tx)
+    .await?;
+    q("UPDATE machine_hub_commands
+         SET result_json=jsonb_set(result_json, '{result}', 'null'::jsonb, true)
+         WHERE operation='get_instance_logs'
+           AND updated_at < now()-interval '24 hours'
+           AND result_json ? 'result'
+           AND result_json->'result' IS DISTINCT FROM 'null'::jsonb")
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
 pub(super) async fn ready(a: &App) -> Result<V> {
     if let Some(pool) = &a.pool {
         let version: String = scalar("SELECT version_num FROM alembic_version")

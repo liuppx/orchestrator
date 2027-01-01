@@ -3,6 +3,10 @@ use protocol::OPS;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+const SERVICE_LOG_MAX_BYTES: usize = 16 * 1024;
+const SERVICE_LOG_MAX_LINES: u64 = 200;
+const SERVICE_LOG_MAX_LINE_BYTES: usize = 2048;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -13,6 +17,9 @@ struct Manifest {
 }
 fn timeout() -> u64 {
     300
+}
+fn is_false(value: &bool) -> bool {
+    !value
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +37,11 @@ struct Service {
     actions: Vec<String>,
     #[serde(default)]
     health_check: bool,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "is_false")]
+    diagnose: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    log_unit: Option<String>,
     deploy_script: Option<PathBuf>,
     deploy_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -87,6 +99,7 @@ pub(super) struct Operations {
     items: BTreeMap<String, Entry>,
     markers: PathBuf,
     local: reqwest::Client,
+    journalctl: PathBuf,
 }
 fn approved(p: &Path) -> bool {
     p.is_absolute()
@@ -113,6 +126,75 @@ pub(super) fn valid_health_path(path: &str) -> bool {
         && path
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+}
+fn valid_service_unit(unit: &str) -> bool {
+    unit.len() <= 128
+        && unit.ends_with(".service")
+        && unit
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._@-".contains(&b))
+}
+fn sensitive_log_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "api_key",
+        "api-key",
+        "apikey",
+        "client_key",
+        "private_key",
+        "private key",
+        "credential",
+        "access_key",
+        "refresh_token",
+        "bearer ",
+        "basic ",
+        "ghp_",
+        "github_pat_",
+        "sk_live_",
+        "sk-",
+        "xoxb-",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+        || (lower.contains("-----begin") && lower.contains("private key"))
+        || (line.contains("://") && line.contains('@'))
+}
+fn safe_service_logs(raw: &[u8], truncated: bool) -> (String, bool, usize) {
+    let source = String::from_utf8_lossy(raw);
+    let mut output = String::with_capacity(raw.len().min(SERVICE_LOG_MAX_BYTES));
+    let mut was_truncated = truncated;
+    let mut count = 0;
+    for line in source.lines() {
+        if count >= SERVICE_LOG_MAX_LINES as usize {
+            was_truncated = true;
+            break;
+        }
+        let safe = if line.len() > SERVICE_LOG_MAX_LINE_BYTES {
+            "[oversized log line redacted]"
+        } else if sensitive_log_line(line) {
+            "[sensitive log line redacted]"
+        } else {
+            line
+        };
+        let extra = safe.len() + usize::from(!output.is_empty());
+        if output.len() + extra > SERVICE_LOG_MAX_BYTES {
+            was_truncated = true;
+            break;
+        }
+        if !output.is_empty() {
+            output.push('\n');
+        }
+        output.push_str(safe);
+        count += 1;
+    }
+    (output, was_truncated, count)
 }
 pub(super) async fn http_ready(local: &reqwest::Client, port: u16, path: &str) -> bool {
     local
@@ -194,6 +276,14 @@ impl Operations {
                             "invalid action"
                         )
                     }
+                    ensure!(
+                        s.log_unit.as_deref().is_none_or(valid_service_unit),
+                        "invalid service journal unit"
+                    );
+                    ensure!(
+                        !s.diagnose || s.port.is_some() || s.log_unit.is_some(),
+                        "diagnostics require a configured port or journal unit"
+                    );
                     if let Some(g) = &s.gateway_release {
                         ensure!(
                             s.id == "router"
@@ -262,6 +352,7 @@ impl Operations {
         Ok(Self {
             local: probe_client()?,
             items,
+            journalctl: PathBuf::from("/usr/bin/journalctl"),
             markers: db.with_file_name(format!(
                 "{}.schedules",
                 db.file_name().unwrap().to_string_lossy()
@@ -306,6 +397,12 @@ impl Operations {
                     {
                         caps.push("deploy_instance".into())
                     }
+                }
+                if s.diagnose {
+                    caps.push("diagnose_instance".into())
+                }
+                if s.log_unit.is_some() && approved(&self.journalctl) {
+                    caps.push("get_instance_logs".into())
                 }
             }
             Entry::Task(t) => {
@@ -421,6 +518,12 @@ impl Operations {
                 }
             }
             Entry::Service(s) => {
+                if op == "get_instance_logs" {
+                    return Ok(self.service_logs(s, c).await);
+                }
+                if op == "diagnose_instance" {
+                    return Ok(self.diagnose_service(s).await);
+                }
                 let dir = &s.directory;
                 if op == "deploy_instance" {
                     if let Some(g) = &s.gateway_release {
@@ -495,6 +598,126 @@ impl Operations {
         }
         Ok(success(text(&self.describe(key, item)["observed_state"])))
     }
+
+    async fn service_logs(&self, service: &Service, command: &V) -> V {
+        let Some(unit) = service.log_unit.as_deref() else {
+            return failed("NOT_ALLOWED");
+        };
+        if !approved(&self.journalctl) || !valid_service_unit(unit) {
+            return failed("JOURNAL_UNAVAILABLE");
+        }
+        let lines = command["operation_payload"]["lines"]
+            .as_u64()
+            .unwrap_or(120)
+            .clamp(1, SERVICE_LOG_MAX_LINES);
+        let mut child = match Command::new(&self.journalctl)
+            .args(["--quiet", "--no-pager", "--boot", "--output=cat"])
+            .arg(format!("--unit={unit}"))
+            .arg(format!("--lines={lines}"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(_) => return failed("JOURNAL_UNAVAILABLE"),
+        };
+        let Some(mut stdout) = child.stdout.take() else {
+            return failed("JOURNAL_UNAVAILABLE");
+        };
+        let read = async {
+            let mut raw = Vec::with_capacity(SERVICE_LOG_MAX_BYTES + 1);
+            let mut chunk = [0_u8; 4096];
+            loop {
+                let count = match tokio::io::AsyncReadExt::read(&mut stdout, &mut chunk).await {
+                    Ok(count) => count,
+                    Err(_) => anyhow::bail!("journal read failed"),
+                };
+                if count == 0 {
+                    return Ok::<_, anyhow::Error>((raw, false));
+                }
+                let remaining = SERVICE_LOG_MAX_BYTES + 1 - raw.len();
+                raw.extend_from_slice(&chunk[..count.min(remaining)]);
+                if raw.len() > SERVICE_LOG_MAX_BYTES {
+                    return Ok((raw, true));
+                }
+            }
+        };
+        let (raw, truncated) = match tokio::time::timeout(Wait::from_secs(8), read).await {
+            Ok(Ok(result)) => result,
+            _ => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return failed("JOURNAL_READ_TIMEOUT");
+            }
+        };
+        if truncated {
+            let _ = child.kill().await;
+        }
+        let status = match tokio::time::timeout(Wait::from_secs(1), child.wait()).await {
+            Ok(Ok(status)) => status,
+            _ => return failed("JOURNAL_READ_TIMEOUT"),
+        };
+        if !status.success() && !truncated {
+            return failed("JOURNAL_READ_FAILED");
+        }
+        let (logs, truncated, line_count) = safe_service_logs(&raw, truncated);
+        let mut result = success(state(service));
+        result["result"] = json!({
+            "kind":"service_logs",
+            "source":"systemd_journal",
+            "unit":unit,
+            "lines":logs,
+            "line_count":line_count,
+            "truncated":truncated
+        });
+        result
+    }
+
+    async fn diagnose_service(&self, service: &Service) -> V {
+        let mut observed = state(service);
+        let health = if let Some(port) = service.port {
+            if let Some(path) = service.health_path.as_deref() {
+                http_ready(&self.local, port, path).await
+            } else {
+                reachable(port)
+            }
+        } else {
+            false
+        };
+        let diagnosis = if observed == "not_installed" {
+            "SERVICE_NOT_INSTALLED"
+        } else if observed == "stopped" {
+            "SERVICE_STOPPED"
+        } else if service.port.is_some() && !health {
+            observed = "degraded";
+            "SERVICE_UNHEALTHY"
+        } else if service.port.is_some() && health && observed == "running" {
+            "SERVICE_HEALTHY"
+        } else {
+            "SERVICE_STATE_UNKNOWN"
+        };
+        let health_status = if service.port.is_none() || observed == "not_installed" {
+            "unknown"
+        } else if health {
+            "healthy"
+        } else {
+            "unhealthy"
+        };
+        let mut result = success(observed);
+        result["result"] = json!({
+            "kind":"service_diagnosis",
+            "observed_state":observed,
+            "health_status":health_status,
+            "diagnosis_code":diagnosis,
+            "port":service.port,
+            "http_path":service.health_path,
+            "journal_unit":service.log_unit,
+            "observed_at":Utc::now()
+        });
+        result
+    }
 }
 pub(super) async fn script(path: &Path, args: &[&str], cwd: &Path, secs: u64) -> A<i32> {
     ensure!(approved(path), "unapproved script");
@@ -550,5 +773,112 @@ mod tests {
             "STALE_TARGET"
         );
         assert!(!root.join("marker").exists());
+    }
+
+    #[test]
+    fn service_unit_and_log_redaction_are_bounded() {
+        assert!(valid_service_unit("tester-control.service"));
+        assert!(!valid_service_unit("--lines=200.service"));
+        assert!(!valid_service_unit("../tester.service"));
+        assert!(!valid_service_unit("tester.service;id"));
+        let (logs, truncated, count) = safe_service_logs(
+            b"health check failed\nAuthorization: Bearer do-not-show\npassword=do-not-show\nready\n",
+            false,
+        );
+        assert!(logs.contains("health check failed"));
+        assert!(logs.contains("[sensitive log line redacted]"));
+        assert!(!logs.contains("do-not-show"));
+        assert_eq!(count, 4);
+        assert!(!truncated);
+        let (logs, truncated, count) = safe_service_logs(&b"line\n".repeat(201), false);
+        assert!(truncated);
+        assert_eq!(count, 200);
+        assert_eq!(logs.lines().count(), 200);
+        let long = vec![b'x'; SERVICE_LOG_MAX_BYTES + 1];
+        let (logs, truncated, _) = safe_service_logs(&long, true);
+        assert!(truncated);
+        assert!(logs.len() <= SERVICE_LOG_MAX_BYTES);
+        assert!(!logs.contains(&"x".repeat(128)));
+    }
+
+    #[tokio::test]
+    async fn service_logs_use_only_the_configured_unit_and_report_empty_logs() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let service = temp.path().join("tester");
+        fs::create_dir(&service).unwrap();
+        let mock = temp.path().join("journalctl");
+        let args_file = temp.path().join("args");
+        write_private(
+            &mock,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n",
+                args_file.display()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        fs::set_permissions(&mock, fs::Permissions::from_mode(0o700)).unwrap();
+        let manifest = temp.path().join("operations.toml");
+        write_private(
+            &manifest,
+            format!(
+                "[[services]]\nid='tester'\nname='Tester'\ndirectory='{}'\nport=18082\nhealth_path='/healthz'\ndiagnose=true\nlog_unit='tester-control.service'",
+                service.display()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let mut ops = Operations::load(&manifest, &temp.path().join("state.db")).unwrap();
+        ops.journalctl = mock;
+        let item = &ops.items()[0];
+        assert!(list(&item["capabilities"]).contains(&json!("get_instance_logs")));
+        let command = json!({
+            "target_instance_id":item["instance_id"],
+            "operation":"get_instance_logs",
+            "operation_payload":{"kind":"service_logs","lines":80}
+        });
+        let result = ops.execute(&command).await.unwrap();
+        assert_eq!(result["phase"], "succeeded");
+        assert_eq!(result["result"]["kind"], "service_logs");
+        assert_eq!(result["result"]["lines"], "");
+        assert_eq!(result["result"]["line_count"], 0);
+        let args = fs::read_to_string(args_file).unwrap();
+        assert!(args.contains("--unit=tester-control.service"));
+        assert!(args.contains("--lines=80"));
+        assert!(!args.contains("/etc/"));
+    }
+
+    #[tokio::test]
+    async fn service_restart_is_exposed_only_when_explicitly_allowed() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let service = temp.path().join("tester");
+        fs::create_dir(&service).unwrap();
+        let starter = service.join("scripts/starter.sh");
+        write_private(&starter, b"printf '%s\\n' \"$1\" >> actions\n").unwrap();
+        let manifest = temp.path().join("operations.toml");
+        write_private(
+            &manifest,
+            format!(
+                "[[services]]\nid='tester'\nname='Tester'\ndirectory='{}'\nactions=['restart']",
+                service.display()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let ops = Operations::load(&manifest, &temp.path().join("state.db")).unwrap();
+        let item = ops.items().remove(0);
+        assert_eq!(item["capabilities"], json!(["restart_instance"]));
+        let command = json!({
+            "target_instance_id":item["instance_id"],
+            "operation":"restart_instance",
+            "target_revision":item["target_revision"]
+        });
+        assert_eq!(ops.execute(&command).await.unwrap()["phase"], "succeeded");
+        assert_eq!(
+            fs::read_to_string(service.join("actions")).unwrap(),
+            "restart\n"
+        );
     }
 }

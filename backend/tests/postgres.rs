@@ -73,6 +73,7 @@ struct Lab {
     url: String,
     base: String,
     pg: PgPool,
+    app: App,
     schema: String,
     root: tempfile::TempDir,
     http: Client,
@@ -150,11 +151,12 @@ impl Lab {
         let app = App::new(vars, root.path().to_owned()).unwrap();
         db::migrate(&app).await.unwrap();
         db::migrate(&app).await.unwrap();
-        let base = serve(router(app)).await;
+        let base = serve(router(app.clone())).await;
         Self {
             url: dsn.to_string(),
             base,
             pg,
+            app,
             schema,
             root,
             http: Client::new(),
@@ -274,6 +276,59 @@ impl Lab {
             String::from_utf8_lossy(&res.stderr)
         )
     }
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn expired_service_log_results_are_purged_from_commands_and_events() {
+    let lab = Lab::setup().await;
+    lab.enroll("ops").await;
+    let command_id = Uuid::new_v4();
+    let event_id = Uuid::new_v4();
+    let expired = Utc::now() - Duration::hours(25);
+    let result = json!({
+        "kind":"service_logs","source":"systemd_journal","unit":"tester-control.service",
+        "lines":"sensitive sample","line_count":1,"truncated":false
+    });
+    q("INSERT INTO machine_hub_commands
+         (id, hub_id, target_instance_id, runtime_type, operation, idempotency_key,
+          desired_revision, attempt, trace_id, issued_at, expires_at, status,
+          result_json, created_at, updated_at)
+       VALUES ($1, 'ops', 'tester', $2, 'get_instance_logs', $3, 1, 1, $4,
+          $5, $5, 'succeeded', $6, $5, $5)")
+    .bind(command_id.to_string())
+    .bind("yeying-operations")
+    .bind(format!("test:{}", command_id.simple()))
+    .bind(format!("test:{}", command_id.simple()))
+    .bind(expired)
+    .bind(json!({"phase":"succeeded","result":result}))
+    .execute(&lab.pg)
+    .await
+    .unwrap();
+    q("INSERT INTO machine_hub_events
+         (id, hub_id, event_id, sequence, event_type, payload, occurred_at, received_at)
+       VALUES ($1, 'ops', $2, 1, 'command', $3, $4, $4)")
+    .bind(Uuid::new_v4().to_string())
+    .bind(event_id.to_string())
+    .bind(json!({"command_id":command_id.to_string(),"result":result}))
+    .bind(expired)
+    .execute(&lab.pg)
+    .await
+    .unwrap();
+    db::purge_service_log_results(&lab.app).await.unwrap();
+    let command: V = scalar("SELECT result_json FROM machine_hub_commands WHERE id=$1")
+        .bind(command_id.to_string())
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    let event: V = scalar("SELECT payload FROM machine_hub_events WHERE event_id=$1")
+        .bind(event_id.to_string())
+        .fetch_one(&lab.pg)
+        .await
+        .unwrap();
+    assert!(command["result"].is_null());
+    assert!(event["result"].is_null());
+    lab.cleanup().await;
 }
 fn credentials() -> Vec<V> {
     let signing = SigningKey::from_bytes(&[7; 32]);
@@ -972,6 +1027,24 @@ async fn machine_samples_health_freshness_and_command_fencing() {
         "restart\n"
     );
     assert_eq!(request(activity(), 200).await[0]["status"], "succeeded");
+    let command_id = request(activity(), 200).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let detail = || {
+        lab.get(&format!("public/machines/ops/commands/{command_id}"))
+            .header("cookie", &cookie)
+    };
+    let result = request(detail(), 200).await;
+    assert_eq!(result["operation"], "restart_instance");
+    assert_eq!(result["status"], "succeeded");
+    assert_eq!(result["result"], V::Null);
+    request(
+        lab.get(&format!("public/machines/other/commands/{command_id}"))
+            .header("cookie", &cookie),
+        404,
+    )
+    .await;
 
     request(command(revision), 202).await;
     let claim = || {

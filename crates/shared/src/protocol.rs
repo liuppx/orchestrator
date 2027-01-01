@@ -22,6 +22,10 @@ pub fn schema(name: &str, v: &V) -> Result<()> {
             "HubScheduledRunEventV1",
             "HubCommandIssueRequestV1",
             "HubInstanceScheduleV1",
+            "HubServiceLogsPayloadV1",
+            "HubServiceDiagnosePayloadV1",
+            "HubServiceLogsResultV1",
+            "HubServiceDiagnoseResultV1",
         ]
         .into_iter()
         .map(|name| {
@@ -119,9 +123,21 @@ pub fn validate_command(b: &V) -> Result<()> {
     let create = &b["create_payload"];
     let payload = &b["operation_payload"];
     let expected = match op {
-        "get_instance_logs" => "get_logs",
+        "get_instance_logs" => {
+            if rt == OPS {
+                "service_logs"
+            } else {
+                "get_logs"
+            }
+        }
         "update_instance_model" => "update_model",
-        "diagnose_instance" => "diagnose",
+        "diagnose_instance" => {
+            if rt == OPS {
+                "service_diagnose"
+            } else {
+                "diagnose"
+            }
+        }
         "run_instance_once" => "run_once",
         "cancel_run" => "cancel_run",
         _ => "",
@@ -135,7 +151,9 @@ pub fn validate_command(b: &V) -> Result<()> {
     )?;
     check(
         (!matches!(op, "deploy_instance" | "adopt_service" | "unmanage_service") || rt == OPS)
-            && (!matches!(expected, "get_logs" | "update_model" | "diagnose") || rt == "openclaw"),
+            && (!matches!(op, "update_instance_model" | "pair_whatsapp") || rt == "openclaw")
+            && (!matches!(op, "get_instance_logs" | "diagnose_instance")
+                || matches!(rt, OPS | "openclaw")),
         422,
         "incompatible operation",
     )?;

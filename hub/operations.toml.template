@@ -12,6 +12,10 @@
 #                                   # 不跟随重定向，不上传响应正文。不要填写域名、查询参数或凭证。
 # actions = []                      # 只读接入。按实际支持改成 ["start", "stop", "restart"]
 # health_check = false              # true 开放 scripts/health-check.sh --level all
+# diagnose = false                  # true 开放只读诊断。只使用本清单中的本机端口/HTTP 健康探测。
+# log_unit = "tester-control.service" # 可选。显式指定唯一 systemd unit 后才开放日志读取。
+#                                   # Hub 固定调用 /usr/bin/journalctl，仅取当前主机启动周期，最多 200 行/16 KiB。
+#                                   # 不接受控制台传入的 unit、路径、过滤器或命令。高风险字段所在行会隐藏。
 # timeout_seconds = 300             # 单次启停或发布上限 1 到 900 秒，健康检查另限 60 秒
 # 部署需同时配置以下两个字段和 health_check = true。脚本只接收本地清单指定的版本，
 # 版本必须与部署后目录中 -service- 后的完整字符串一致，含制品名里的提交后缀。

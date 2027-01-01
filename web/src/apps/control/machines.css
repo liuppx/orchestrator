@@ -133,3 +133,9 @@
 @media (max-width: 700px) {
   .cron-runs li { grid-template-columns: 1fr; }
 }
+.machine-result { margin: 12px 20px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #f8faf8; }
+.machine-result .section-heading { padding: 0 0 10px; }
+.machine-result h3 { font-size: 14px; font-weight: 600; }
+.machine-result p { color: var(--muted); font-size: 12px; }
+.machine-result pre { max-height: 360px; overflow: auto; margin-top: 10px; padding: 12px; border-radius: 6px; background: #17231d; color: #e4eee7; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+@media (max-width: 760px) { .machine-result { margin-inline: 14px; } .machine-result pre { max-height: 48dvh; } }

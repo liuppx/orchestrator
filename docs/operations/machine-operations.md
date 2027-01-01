@@ -1,6 +1,6 @@
 # 接入首台机器和现有服务
 
-每台受管服务器只部署一个常驻 Machine Hub。中心部署一套 Web、Rust Backend 和 PostgreSQL。机器上的 Hub 统一管理服务、本机脚本和启用的 Agent Runtime。Hub 通过 HTTPS 主动连接 Orchestrator Backend。Backend 不需要 SSH 入站，不需要 Docker，也不保存机器的 service PID、脚本输出或环境变量。
+每台受管服务器只部署一个常驻 Machine Hub。中心部署一套 Web、Rust Backend 和 PostgreSQL。机器上的 Hub 统一管理服务、本机脚本和启用的 Agent Runtime。Hub 通过 HTTPS 主动连接 Orchestrator Backend。Backend 不需要 SSH 入站，不保存机器的 service PID 或环境变量，也不会上传任务脚本的 stdout、stderr。操作者显式请求的服务日志会短时保存为有界命令结果。
 
 本文只说明当前可执行的接入和运维步骤。Machine、Hub Installation、服务 Adapter 以及控制台命令闭环的目标架构见[生产机器控制面详细设计](../architecture/生产机器控制面设计.md)。
 
@@ -13,6 +13,7 @@
 - 定时任务由本机执行。计划初始暂停。每次执行最多等待配置的 1 至 900 秒，超时会终止子进程组。控制面不可达时，Hub 不能收取新命令，也不能回传结果。恢复后最多执行一个最近错过的计划时隙。
 - Hub 重启会立即重新上报新清单。清单变更会改变 Runtime Instance ID。计划暂停状态和 Hub 的 SQLite、<state.sqlite3>.schedules/ 目录一起持久化。
 - 操作审计和结果会保存到 Backend PostgreSQL。任务只回传状态和退出码，不上传日志。
+- 单次请求的 systemd 服务日志最多 200 行、16 KiB，当前由 Backend 最多保留 24 小时。Backend 每 15 分钟清除过期日志正文，操作命令、时间和状态继续保留。
 
 `deploy_instance` 仅允许本机显式清单中固定的目标版本。Router Gateway 可使用内置单服务发布工具，其余服务由本机批准的 `deploy_script` 负责制品核验和回退。不要把批量升级入口注册为单服务发布脚本。
 
@@ -203,6 +204,29 @@ HUB_DISCOVERY_RULES='[{"id":"router","unit":"yeying-router-localhost.service","s
     actions = ["start", "stop", "restart"]
 
 应核验目标包中 scripts/starter.sh 的命令、实际 systemd user 服务身份、健康脚本是否非交互，以及启停后的实际健康表现。只开放用户当前可执行且可回退的动作。
+
+### 3.1 Tester 服务的日志、诊断和受控重启
+
+Tester 可先作为首个受控服务接入。以下配置只登记 `tester-control.service` 的当前启动周期日志，开放只读诊断，并仅授权重启。后端仍按钱包的机器操作权限校验，Hub 只按本机清单中固定的 unit 和动作执行。
+
+```toml
+[[services]]
+id = "tester"
+name = "Tester"
+directory = "/opt/deploy/tester"
+port = 18082
+health_path = "/healthz"
+actions = ["restart"]
+health_check = true
+diagnose = true
+log_unit = "tester-control.service"
+```
+
+先确认目标机的 `/opt/deploy/tester/scripts/starter.sh` 支持 `restart`，以及 `tester-control.service` 的 journal 可由 Hub 服务账号读取。日志命令固定使用 `/usr/bin/journalctl`，不接受 Web 端提交 unit、路径或命令参数，只读取当前主机启动周期内最近最多 200 行、16 KiB。命中密码、令牌、私钥等常见字段名的日志行会整体隐藏，超长单行也会隐藏。脱敏依赖字段标记，无法保证识别未标记的随机秘密，因此服务自身仍须避免将凭证写入日志。空日志是正常的空结果。
+
+“诊断”只核验本机端口和清单配置的 HTTP 健康路径，不自动恢复服务。只有显式登记在 `actions` 中的动作会显示在控制台。重启动作会显示维护提示并要求操作者二次确认，提交时还要匹配最新清单版本。失败原因以固定错误码回传。被请求的有界日志暂存在 Backend 命令结果中，24 小时后由 Backend 定时清除日志正文，执行记录和结果状态仍保留。
+
+修改本机清单后重启该机器上的 Machine Hub，再等待新清单和目标 revision 上报。没有日志 capability 时控制台不会显示日志入口。不要把 systemd 日志导出、复制到仓库或提交 Git。
 
 ## 4. 接入任务
 

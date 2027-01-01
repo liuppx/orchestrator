@@ -223,7 +223,9 @@
                   "instance_run": "#/$defs/HubRunOnceResultV1",
                   "model_updated": "#/$defs/HubOpenClawModelResultV1",
                   "run_cancelled": "#/$defs/HubRunCancelledResultV1",
-                  "whatsapp_pair_started": "#/$defs/HubOpenClawPairResultV1"
+                  "whatsapp_pair_started": "#/$defs/HubOpenClawPairResultV1",
+                  "service_logs": "#/$defs/HubServiceLogsResultV1",
+                  "service_diagnosis": "#/$defs/HubServiceDiagnoseResultV1"
                 },
                 "propertyName": "kind"
               },
@@ -248,6 +250,12 @@
                 },
                 {
                   "$ref": "#/$defs/HubRunCancelledResultV1"
+                },
+                {
+                  "$ref": "#/$defs/HubServiceLogsResultV1"
+                },
+                {
+                  "$ref": "#/$defs/HubServiceDiagnoseResultV1"
                 }
               ]
             },
@@ -341,7 +349,9 @@
                   "diagnose": "#/$defs/HubOpenClawDiagnosePayloadV1",
                   "get_logs": "#/$defs/HubOpenClawLogsPayloadV1",
                   "run_once": "#/$defs/HubRunOncePayloadV1",
-                  "update_model": "#/$defs/HubOpenClawModelPayloadV1"
+                  "update_model": "#/$defs/HubOpenClawModelPayloadV1",
+                  "service_logs": "#/$defs/HubServiceLogsPayloadV1",
+                  "service_diagnose": "#/$defs/HubServiceDiagnosePayloadV1"
                 },
                 "propertyName": "kind"
               },
@@ -360,6 +370,12 @@
                 },
                 {
                   "$ref": "#/$defs/HubCancelRunPayloadV1"
+                },
+                {
+                  "$ref": "#/$defs/HubServiceLogsPayloadV1"
+                },
+                {
+                  "$ref": "#/$defs/HubServiceDiagnosePayloadV1"
                 }
               ]
             },
@@ -636,7 +652,9 @@
                   "diagnose": "#/$defs/HubOpenClawDiagnosePayloadV1",
                   "get_logs": "#/$defs/HubOpenClawLogsPayloadV1",
                   "run_once": "#/$defs/HubRunOncePayloadV1",
-                  "update_model": "#/$defs/HubOpenClawModelPayloadV1"
+                  "update_model": "#/$defs/HubOpenClawModelPayloadV1",
+                  "service_logs": "#/$defs/HubServiceLogsPayloadV1",
+                  "service_diagnose": "#/$defs/HubServiceDiagnosePayloadV1"
                 },
                 "propertyName": "kind"
               },
@@ -655,6 +673,12 @@
                 },
                 {
                   "$ref": "#/$defs/HubCancelRunPayloadV1"
+                },
+                {
+                  "$ref": "#/$defs/HubServiceLogsPayloadV1"
+                },
+                {
+                  "$ref": "#/$defs/HubServiceDiagnosePayloadV1"
                 }
               ]
             },
@@ -2493,6 +2517,166 @@
           "pattern": "^[a-f0-9]{64}$"
         }
       }
+    },
+    "HubServiceLogsPayloadV1": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "service_logs",
+          "type": "string"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 120
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "HubServiceLogsPayloadV1",
+      "type": "object"
+    },
+    "HubServiceDiagnosePayloadV1": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "service_diagnose",
+          "type": "string"
+        },
+        "auto_recover": {
+          "const": false,
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "kind",
+        "auto_recover"
+      ],
+      "title": "HubServiceDiagnosePayloadV1",
+      "type": "object"
+    },
+    "HubServiceLogsResultV1": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "service_logs",
+          "type": "string"
+        },
+        "source": {
+          "const": "systemd_journal",
+          "type": "string"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._@-]+\\.service$"
+        },
+        "lines": {
+          "type": "string",
+          "maxLength": 16384
+        },
+        "line_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "source",
+        "unit",
+        "lines",
+        "line_count",
+        "truncated"
+      ],
+      "title": "HubServiceLogsResultV1",
+      "type": "object"
+    },
+    "HubServiceDiagnoseResultV1": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "service_diagnosis",
+          "type": "string"
+        },
+        "observed_state": {
+          "$ref": "#/$defs/RuntimeObservedState"
+        },
+        "health_status": {
+          "enum": [
+            "healthy",
+            "unhealthy",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "diagnosis_code": {
+          "enum": [
+            "SERVICE_NOT_INSTALLED",
+            "SERVICE_UNHEALTHY",
+            "SERVICE_STOPPED",
+            "SERVICE_HEALTHY",
+            "SERVICE_STATE_UNKNOWN"
+          ],
+          "type": "string"
+        },
+        "port": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "http_path": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "journal_unit": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "kind",
+        "observed_state",
+        "health_status",
+        "diagnosis_code",
+        "port",
+        "http_path",
+        "journal_unit",
+        "observed_at"
+      ],
+      "title": "HubServiceDiagnoseResultV1",
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

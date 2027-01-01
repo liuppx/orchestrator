@@ -25,6 +25,15 @@ async fn main() -> anyhow::Result<()> {
             if app.database_configured() {
                 eprintln!("Checking PostgreSQL schema and applying pending migrations");
                 db::migrate(&app).await?;
+                let cleanup = app.clone();
+                tokio::spawn(async move {
+                    loop {
+                        if let Err(error) = db::purge_service_log_results(&cleanup).await {
+                            eprintln!("Unable to purge expired service log results: {error}");
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+                    }
+                });
             }
             let socket =
                 tokio::net::TcpListener::bind(app.get("HUB_BIND_ADDR", "127.0.0.1:3900")).await?;

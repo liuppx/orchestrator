@@ -1034,6 +1034,42 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
         .await?;
         return Ok(response(json!(rows)));
     }
+    if p[2] == "commands" && p.len() == 4 {
+        check(has_machine_access, 404, "机器不存在或未授权")?;
+        let command_id = p[3];
+        check(
+            Uuid::parse_str(command_id).is_ok(),
+            404,
+            "命令不存在或未授权",
+        )?;
+        let row: Option<V> = scalar(
+            "SELECT jsonb_build_object(
+                'command_id', id,
+                'instance_id', target_instance_id,
+                'operation', operation,
+                'status', CASE
+                    WHEN status='running' AND (expires_at<=now() OR lease_expires_at<=now()) THEN 'unknown'
+                    WHEN status='pending' AND (expires_at<=now() OR issued_at<now()-interval '60 seconds') THEN 'expired'
+                    ELSE status END,
+                'result', CASE WHEN status='succeeded' THEN result_json->'result' ELSE NULL END,
+                'error_code', result_json->>'error_code',
+                'updated_at', updated_at)
+             FROM machine_hub_commands
+             WHERE id=$1 AND hub_id=$2 AND operation IN (
+                'get_instance_logs', 'diagnose_instance', 'inspect_instance',
+                'restart_instance', 'start_instance', 'stop_instance')",
+        )
+        .bind(command_id)
+        .bind(h)
+        .fetch_optional(pg)
+        .await?;
+        return row
+            .map(response)
+            .ok_or_else(|| err(404, "命令不存在或未授权"));
+    }
+    if p[2] == "commands" {
+        check(p.len() == 3, 404, "未知操作")?;
+    }
     let b = &r.body;
     let op = text(&b["operation"]);
     if matches!(op, "adopt_service" | "unmanage_service") {
@@ -1056,6 +1092,10 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
     });
     if b["operation"] == "run_instance_once" {
         req["operation_payload"] = run_payload();
+    } else if b["operation"] == "get_instance_logs" {
+        req["operation_payload"] = json!({"kind":"service_logs","lines":120});
+    } else if b["operation"] == "diagnose_instance" {
+        req["operation_payload"] = json!({"kind":"service_diagnose","auto_recover":false});
     }
     issue(a, h, &req, wallet, None, Some(text(&b["target_revision"])))
         .await

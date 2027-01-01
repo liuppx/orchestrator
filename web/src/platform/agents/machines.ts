@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../core/api'
 import type { InstanceSchedule } from '../core/types'
 
-export type MachineOperation = 'start_instance' | 'stop_instance' | 'restart_instance' | 'inspect_instance' | 'deploy_instance' | 'run_instance_once' | 'adopt_service' | 'unmanage_service'
+export type MachineOperation = 'start_instance' | 'stop_instance' | 'restart_instance' | 'inspect_instance' | 'deploy_instance' | 'run_instance_once' | 'get_instance_logs' | 'diagnose_instance' | 'adopt_service' | 'unmanage_service'
 
 export type Workload = {
   instance_id: string
@@ -95,6 +95,16 @@ export type MachineEvent = {
   exit_code: number | null
 }
 
+export type MachineCommandDetail = {
+  command_id: string
+  instance_id: string
+  operation: MachineOperation
+  status: string
+  result: Record<string, unknown> | null
+  error_code: string | null
+  updated_at: string
+}
+
 export function useMachines(wallet: string | null) {
   return useQuery({
     queryKey: ['machines', wallet],
@@ -131,6 +141,23 @@ export function useMachineOperations(wallet: string | null, id: string) {
     ]),
   })
   return { history, resources, dispatch }
+}
+
+export function useMachineCommand(wallet: string | null, hub: string, commandId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['machine-command', wallet, hub, commandId],
+    queryFn: () => api<MachineCommandDetail>('/api/v1/public/machines/' + encodeURIComponent(hub)
+      + '/commands/' + encodeURIComponent(commandId!)),
+    enabled: Boolean(wallet && commandId && enabled),
+    refetchInterval: (query) => {
+      const command = query.state.data
+      if (!command || !['pending', 'running'].includes(command.status)) return false
+      const age = Date.now() - new Date(command.updated_at).getTime()
+      const maxWait = command.status === 'pending' ? 60_000 : 20 * 60_000
+      return age < maxWait ? 1000 : false
+    },
+    retry: false,
+  })
 }
 
 export function isActive(event: MachineEvent) {
