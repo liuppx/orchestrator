@@ -3,6 +3,7 @@ mod cron_reports;
 pub(super) mod enrollment;
 pub(crate) mod names;
 mod observations;
+pub(crate) mod profiles;
 pub(super) use enrollment::managed;
 use protocol::{OPS, target_revision, validate_command};
 use sqlx::PgConnection;
@@ -1014,6 +1015,11 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
     let can_manage_adoption = enrollment::can_manage_service_adoption(a, wallet, h);
     let has_machine_access = operators.iter().any(|x| x == h);
     let is_adopter = adopters.iter().any(|x| x == h);
+    if p[2] == "profile" {
+        check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
+        check(has_machine_access, 403, "仅机器操作员可以编辑机器属性")?;
+        return profiles::update(pg, h, wallet, &r.body).await;
+    }
     if p[2] == "name" {
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
         check(has_machine_access, 403, "仅机器操作员可以重命名")?;

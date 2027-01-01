@@ -2116,6 +2116,74 @@
         ]
       }
     },
+    "/api/v1/public/machines/{hub_id}/profile": {
+      "put": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Replace machine inventory attributes",
+        "operationId": "updateMachineProfile",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineProfileUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved machine attributes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "profile",
+                    "profile_revision"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "profile": {
+                      "$ref": "#/components/schemas/MachineProfile"
+                    },
+                    "profile_revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
+    },
     "/api/v1/public/machines/{hub_id}/activity": {
       "get": {
         "tags": [
@@ -8544,8 +8612,78 @@
           }
         }
       },
+      "MachineProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-zA-Z0-9\u4e00-\u9fff][a-zA-Z0-9\u4e00-\u9fff._-]*$"
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-zA-Z0-9\u4e00-\u9fff][a-zA-Z0-9\u4e00-\u9fff._-]*$"
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-zA-Z0-9\u4e00-\u9fff][a-zA-Z0-9\u4e00-\u9fff._-]*$"
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-zA-Z0-9\u4e00-\u9fff][a-zA-Z0-9\u4e00-\u9fff._-]*$"
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 24,
+              "pattern": "^[a-zA-Z0-9\u4e00-\u9fff][a-zA-Z0-9\u4e00-\u9fff._-]*$"
+            }
+          },
+          "public_ip": {
+            "type": "string",
+            "maxLength": 45
+          },
+          "private_ip": {
+            "type": "string",
+            "maxLength": 45
+          }
+        }
+      },
+      "MachineProfileUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profile",
+          "expected_revision"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/MachineProfile"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        }
+      },
       "MachineView": {
         "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/MachineProfile"
+          },
+          "profile_revision": {
+            "type": "integer"
+          },
+          "can_edit_profile": {
+            "type": "boolean"
+          },
           "display_name": {
             "type": "string"
           },

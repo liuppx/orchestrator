@@ -148,6 +148,12 @@ impl App {
         {
             hubs::names::validate_initial(&serde_json::from_str(value)?)?;
         }
+        if let Some(value) = vars
+            .get("HUB_MACHINE_INITIAL_PROFILES")
+            .filter(|s| !s.is_empty())
+        {
+            hubs::profiles::validate_initial(&serde_json::from_str(value)?)?;
+        }
         if let Some(value) = vars.get("HUB_MACHINE_ADOPTERS").filter(|s| !s.is_empty()) {
             let adopters: HashMap<String, Vec<String>> = serde_json::from_str(value)
                 .map_err(|_| anyhow::anyhow!("invalid HUB_MACHINE_ADOPTERS"))?;

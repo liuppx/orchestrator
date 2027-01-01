@@ -72,7 +72,20 @@ export type DiscoveryIssue = {
     | 'launcher_untrusted' | 'install_pending' | 'unit_unavailable'
 }
 
+export type MachineProfile = {
+  environment?: string
+  group?: string
+  region?: string
+  provider?: string
+  tags?: string[]
+  public_ip?: string
+  private_ip?: string
+}
+
 export type Machine = {
+  profile?: MachineProfile
+  profile_revision?: number
+  can_edit_profile?: boolean
   id: string
   display_name?: string
   can_rename?: boolean
@@ -122,6 +135,27 @@ export function useMachines(wallet: string | null) {
     refetchInterval: 6000,
     refetchOnWindowFocus: 'always',
     retry: false,
+  })
+}
+
+export function profileMatches(profile: MachineProfile | undefined, filters: Partial<Record<string, string>>) {
+  return Object.entries(filters).every(([key, value]) => !value || (key === 'tags'
+    ? profile?.tags?.includes(value) : profile?.[key as keyof MachineProfile] === value))
+}
+
+export function profileTerms(machine: Machine) {
+  return Object.values(machine.profile ?? {}).flat() as string[]
+}
+
+export function useUpdateMachineProfile(wallet: string | null, id: string) {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { expected_revision: number; profile: MachineProfile }) =>
+      api<{ id: string; profile: MachineProfile; profile_revision: number }>(
+        '/api/v1/public/machines/' + encodeURIComponent(id) + '/profile',
+        { method: 'PUT', body: JSON.stringify(body) }),
+    retry: false,
+    onSettled: () => { void cache.invalidateQueries({ queryKey: ['machines', wallet] }) },
   })
 }
 

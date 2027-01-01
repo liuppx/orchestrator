@@ -12,6 +12,10 @@
 
 `GET /api/v1/public/machines` 返回 `display_name` 和 `can_rename`，运行时机器目录也返回 `display_name`。未命名时显示 Hub ID。目标机器操作员通过 `PUT /api/v1/public/machines/{hub_id}/name` 提交当前显示名 `expected_name` 和新名称 `display_name`，返回固定的 `id` 和保存的 `display_name`。命名规则见[机器运维](../operations/machine-operations.md#机器命名)。名称已被占用或原名称已变更时返回 409，刷新后再提交。只有纳管权限时返回 403，未授权机器返回 404，格式校验失败返回 422。
 
+## 机器属性
+
+`GET /api/v1/public/machines` 包含 `profile`、`profile_revision` 和 `can_edit_profile`。仅机器操作员可以读取地址并调用 `PUT /api/v1/public/machines/{hub_id}/profile`。请求体包含当前 `expected_revision` 和完整 `profile`，省略的属性会被清除。响应包含机器 ID、保存的属性和新版本。重复保存相同内容不递增版本。仅纳管权限返回 403，未授权机器返回 404，版本冲突返回 409，格式错误或地址类别不符返回 422。属性不进入运行时目录、任务参数或 Hub 协议。
+
 ## 机器接入与命令领取
 
 心跳响应包含 `supports_discovery_issues=true` 时，Hub 可在完整清单中附带 `discovery_issues`。每项限服务 ID 和固定原因码，最多 32 项，同一 ID 不能重复或与同次清单的 `discovered.<id>` 实例并存。新清单省略字段会清空上次异常。`GET /api/v1/public/machines` 按钱包授权返回机器及其异常列表，客户端按机器的 `inventory_stale` 判断时效。排查见[机器运维](../operations/machine-operations.md#3-发现与纳管现有服务)。

@@ -16,6 +16,8 @@ test -f backend/.env || cp backend/.env.template backend/.env
 
 中心可选配置 `HUB_MACHINE_INITIAL_NAMES='{"machine-01":"prod-router-01"}'`。键为原 Hub ID，值按[机器命名](machine-operations.md#机器命名)填写。Backend 启动时只为已登记且没有显示名的机器写入初始值。未登记的 ID、已占用的名称和已有名称的机器会跳过。配置内重复名称或格式错误会导致预检失败。初始化后可移除此项，后续在控制台重命名，重启和心跳均保留数据库中的修改。
 
+中心可用 `HUB_MACHINE_INITIAL_PROFILES` 批量设置已有机器的[属性](machine-operations.md#机器属性与筛选)。键为原 Hub ID，值为各字段组成的 JSON 对象，见[配置模板](../../backend/.env.template)。环境、分组、区域、云厂商最多 48 字，标签最多 24 字，使用中英文和数字，首字之后还可使用点、下划线和短横线。初始化和编辑共用校验规则。启动时仅填充已登记且属性版本为零的机器，编辑后清空也不会再次初始化。地址只写入受保护的部署配置，初始化后可移除此项。
+
 启用服务发现时只改受管机的配置。`HUB_DISCOVERY_ROOT` 指定受信任的活动版本目录，`HUB_DISCOVERY_RULES` 设置可选的端口、HTTP 探测、明确的 systemd 单元及允许的启停动作。发现默认关闭。只有目标机器的服务纳管管理员或接入管理员能确认纳管或解除纳管。服务启停和任务执行仍需要 `HUB_MACHINE_OPERATORS` 中的机器操作权限，并受 Hub 本机规则约束。完整示例和兼容性要求见[服务发现与纳管](machine-operations.md)。
 
 每台受管服务器在源码模式使用 `backend/.env`，安装 Hub 包时使用包根 `.env` 和一个活动 Hub。仅采集主机信息时可不启用适配器。`HUB_OPERATIONS_FILE` 指定本机运维清单的绝对路径，`HUB_RUNTIME_ADAPTERS` 可用逗号组合 `openclaw`、`codex`、`claude-code`。清单与运行时共享同一 Hub、凭证和 SQLite。配置变更后重启该单元。中心 `HUB_RUNTIME_NODE_OFFLINE_AFTER_SECONDS` 控制心跳过期时间，`HUB_INVENTORY_MAX_AGE_SECONDS` 控制清单与逐项观测的有效秒数，默认均为 90。详见[机器运维接入手册](machine-operations.md)。

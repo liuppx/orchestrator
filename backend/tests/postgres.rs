@@ -1244,6 +1244,108 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
 
 #[tokio::test]
 #[ignore = "isolated PostgreSQL"]
+async fn machine_profiles_are_versioned_and_survive_heartbeat_and_startup() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let initial = App::new(
+        HashMap::from([
+            ("HUB_DATABASE_URL".into(), lab.url.clone()),
+            (
+                "HUB_MACHINE_INITIAL_PROFILES".into(),
+                json!({"ops":{"group":"运维","tags":["web"],"private_ip":"10.0.0.5"}}).to_string(),
+            ),
+        ]),
+        lab.root.path().into(),
+    )
+    .unwrap();
+    db::migrate(&initial).await.unwrap();
+    let list = || lab.get("public/machines").header("cookie", &cookie);
+    let view = request(list(), 200).await;
+    assert_eq!(view[0]["profile"]["group"], "运维");
+    assert_eq!(view[0]["profile_revision"], 1);
+    assert_eq!(view[0]["can_edit_profile"], true);
+    let put = |hub: &str, rev: i32, profile: V| {
+        lab.http
+            .put(format!("{}/api/v1/public/machines/{hub}/profile", lab.base))
+            .header("cookie", &cookie)
+            .json(&json!({"expected_revision":rev,"profile":profile}))
+    };
+    request(put("other", 0, json!({})), 404).await;
+    for bad in [
+        json!({"tags":["Web","web"]}),
+        json!({"tags":[""]}),
+        json!({"unknown":"field"}),
+        json!({"private_ip":"8.8.8.8"}),
+        json!({"public_ip":"127.0.0.1"}),
+        json!({"public_ip":"10.10.0.8"}),
+        json!({"public_ip":"hostname:443"}),
+        json!({"group":" "}),
+        json!({"tags":vec!["tag";17]}),
+    ] {
+        request(put("ops", 1, bad), 422).await;
+    }
+    let new = json!({"environment":"prod","group":"网关","region":"华南","provider":"示例云",
+        "public_ip":"8.8.8.8","private_ip":"10.0.0.8","tags":["router","http"]});
+    let updated = request(put("ops", 1, new.clone()), 200).await;
+    assert_eq!(updated["profile_revision"], 2);
+    request(put("ops", 1, json!({})), 409).await;
+    assert_eq!(request(put("ops", 2, new.clone()), 200).await, updated);
+    lab.cycle("ops", &[]).await;
+    db::migrate(&initial).await.unwrap();
+    let machine = &request(list(), 200).await[0];
+    assert_eq!(machine["id"], "ops");
+    assert_eq!(machine["profile"], new);
+    assert_eq!(machine["profile_revision"], 2);
+    assert_eq!(machine["status"], "online");
+    let runtime = request(
+        lab.get("public/runtime/hubs").header("cookie", &cookie),
+        200,
+    )
+    .await;
+    assert!(!runtime.to_string().contains("10.0.0.8"));
+    request(put("ops", 2, json!({})), 200).await;
+    db::migrate(&initial).await.unwrap();
+    let cleared = &request(list(), 200).await[0];
+    assert_eq!(cleared["profile"], json!({}));
+    assert_eq!(cleared["profile_revision"], 3);
+    let audit: Vec<V> =
+        scalar("SELECT metadata_json FROM audit_events WHERE action='machine.profile.update'")
+            .fetch_all(&lab.pg)
+            .await
+            .unwrap();
+    assert_eq!(audit.len(), 3);
+    assert!(!json!(audit).to_string().contains("10.0.0."));
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn adopter_cannot_edit_machine_profile_or_read_addresses() {
+    let lab = Lab::with_service_adopter(false, "other", Some(WALLET)).await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    q("UPDATE machine_hubs SET profile_json=$1 WHERE id='ops'")
+        .bind(json!({"group":"api","private_ip":"10.1.2.3","public_ip":"8.8.8.8"}))
+        .execute(&lab.pg)
+        .await
+        .unwrap();
+    let view = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    assert_eq!(view[0]["profile"], json!({"group":"api"}));
+    assert_eq!(view[0]["can_edit_profile"], false);
+    request(
+        lab.http
+            .put(format!("{}/api/v1/public/machines/ops/profile", lab.base))
+            .header("cookie", &cookie)
+            .json(&json!({"expected_revision":0,"profile":{}})),
+        403,
+    )
+    .await;
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
 async fn machine_rename_preserves_identity_across_startup_and_heartbeat() {
     let lab = Lab::setup().await;
     let cookie = lab.login().await;

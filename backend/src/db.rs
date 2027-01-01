@@ -53,6 +53,10 @@ const STEPS: &[(&str, &str)] = &[
         "0014_machine_names",
         include_str!("../sql/0014_machine_names.sql"),
     ),
+    (
+        "0015_machine_profiles",
+        include_str!("../sql/0015_machine_profiles.sql"),
+    ),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut tx = app.pg()?.begin().await?;
@@ -79,6 +83,7 @@ pub async fn migrate(app: &App) -> anyhow::Result<()> {
         sqlx::raw_sql(sql).execute(&mut *tx).await?;
         eprintln!("Applied {version}");
     }
+    hubs::profiles::seed(&mut tx, &app.map("HUB_MACHINE_INITIAL_PROFILES")).await?;
     hubs::names::seed(&mut tx, &app.map("HUB_MACHINE_INITIAL_NAMES")).await?;
     tx.commit().await?;
     Ok(())

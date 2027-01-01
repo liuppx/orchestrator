@@ -184,3 +184,22 @@
 .machine-rename label { display: block; margin: 18px 0 6px; font-weight: 550; }
 .machine-rename footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
 .machine-rename p[role=alert] { color: var(--failure); }
+
+.machine-filters, .machine-profile, .machine-profile > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.machine-filters { color: #4b594f; margin-bottom: -10px; }
+.machine-filters select { width: auto; min-width: 112px; max-width: 180px; height: 36px; padding-inline: 10px; font-size: 13px; }
+.machine-filters button, .machine-profile > button { font-size: 12px; color: var(--healthy); }
+.machine-profile { padding: 10px 20px; border-top: 1px solid var(--line); color: #536257; font-size: 12px; }
+.machine-profile > div { flex: 1 1 300px; min-width: 0; gap: 7px 16px; }
+.machine-profile strong { color: var(--ink); font-weight: 550; margin-left: 4px; }
+.profile-tag { border-radius: 4px; background: #eaf4ed; color: var(--healthy); padding: 2px 7px; }
+.profile-editor { width: min(540px, 94vw); max-height: 94dvh; overflow-y: auto; }
+.profile-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+.profile-editor input { margin-top: 6px; font-weight: 400; }
+.profile-editor label { margin-block: 12px 0; }
+@media (max-width: 760px) {
+  .machine-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .machine-filters > svg { display: none; }
+  .machine-filters select { min-width: 0; max-width: none; font-size: 12px; padding-inline: 5px; width: 100%; }
+  .machine-profile, .profile-editor { padding: 14px; }
+}

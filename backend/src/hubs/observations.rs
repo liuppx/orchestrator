@@ -208,6 +208,8 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
     let resources = metrics(&meta["resources"]);
     json!({
         "id": row["id"], "display_name": names::display(row), "can_rename":operator, "status": status, "last_seen_at": row["last_seen_at"],
+        "profile": profiles::visible(row, operator), "profile_revision":row["profile_revision"],
+        "can_edit_profile":operator,
         "hostname": meta["hostname"], "operating_system": meta["operating_system"],
         "architecture": meta["architecture"], "hub_version": meta["hub_version"],
         "protocol_version": meta["protocol_version"],

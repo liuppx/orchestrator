@@ -46,6 +46,8 @@ Hub 将已确认的服务指纹写入本机 SQLite 的 `hub_client_meta`，键�
 
 [迁移 0014](../../backend/sql/0014_machine_names.sql) 为 `machine_hubs` 增加可空的唯一显示名 `display_name`。未命名时使用 Hub ID。显示名独立于心跳覆盖的 `metadata_json`。更新与 `machine.rename` 审计事件在同一事务中提交，保留原 ID、权限、凭证及关联历史。回退至只支持 0013 的 Backend 需恢复相应版本的数据库备份。
 
+[迁移 0015](../../backend/sql/0015_machine_profiles.sql) 将机器分类与地址保存在 `machine_hubs.profile_json`，使用独立的 `profile_revision` 进行并发校验。属性版本从 0 开始，初始化与后续变更同步写入 `machine.profile.update` 审计事件，仅记录版本、目标与操作者。更新不会改变机器 ID 或服务指令的确认版本。回退旧版 Backend 需恢复对应版本的数据库备份。
+
 [迁移 0012](../../backend/sql/0012_machine_enrollment.sql) 增加 `machine_hub_enrollments`。每个 Hub ID 有一条当前接入记录，保存签发钱包、接入请求 ID、接入码摘要、过期时间和撤销或兑换时间。兑换或撤销后清空摘要。过期或撤销后再次签发会替换当前记录，历史操作留在 `audit_events`。兑换成功时关联新建的机器，授权查询使用该关联和签发钱包。删除机器时级联删除已绑定记录。
 
 [迁移 0011](../../backend/sql/0011_machine_observations.sql) 增加独立的清单接收时间 `machine_hubs.inventory_received_at` 和运维命令确认版本 `machine_hub_commands.target_revision`。旧机器等待新清单后恢复写操作。心跳的资源快照位于 `metadata_json.resources`，`machine_resource_samples` 只保留时间、机器关联和三种使用率。每台机器同一分钟只保留最新采样。查询返回当前分钟及之前 59 分钟，新采样写入时清理本机窗口外数据。机器长期离线时，旧点保留到下次采样或删除机器，查询仍隐藏过期点。
