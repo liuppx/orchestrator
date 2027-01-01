@@ -1043,6 +1043,9 @@
         },
         "supports_cron_history": {
           "type": "boolean"
+        },
+        "supports_discovery_issues": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1142,6 +1145,33 @@
       "title": "HubInventoryAckV1",
       "type": "object"
     },
+    "HubDiscoveryIssueV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "service_id",
+        "reason"
+      ],
+      "properties": {
+        "service_id": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "link_unavailable",
+            "invalid_release",
+            "release_untrusted",
+            "scripts_untrusted",
+            "launcher_untrusted",
+            "install_pending",
+            "unit_unavailable"
+          ]
+        }
+      }
+    },
     "HubInventorySnapshotV1": {
       "additionalProperties": false,
       "properties": {
@@ -1167,6 +1197,13 @@
           "minimum": 1,
           "title": "Revision",
           "type": "integer"
+        },
+        "discovery_issues": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/HubDiscoveryIssueV1"
+          }
         }
       },
       "required": [

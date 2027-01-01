@@ -264,10 +264,24 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             .bind(b)
             .execute(&mut *c)
             .await?;
-            json!({"protocol_version":"1.0","server_time":now,"heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,"supports_cron_observation":true,"supports_cron_history":true})
+            json!({
+                "protocol_version":"1.0","server_time":now,
+                "heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,
+                "supports_cron_observation":true,"supports_cron_history":true,
+                "supports_discovery_issues":true
+            })
         }
         ["inventory"] => {
             distinct(&b["instances"], "instance_id")?;
+            distinct(&b["discovery_issues"], "service_id")?;
+            for issue in list(&b["discovery_issues"]) {
+                let id = format!("discovered.{}", text(&issue["service_id"]));
+                check(
+                    !list(&b["instances"]).iter().any(|i| i["instance_id"] == id),
+                    422,
+                    "conflicting discovery status",
+                )?;
+            }
             for item in list(&b["instances"]) {
                 distinct(&item["capabilities"], "")?;
                 if item.get("cron_observation").is_some() {
@@ -859,6 +873,13 @@ async fn events(c: &mut PgConnection, h: &str, b: &V) -> Result<V> {
                 "invalid execution result",
             )?;
         }
+        if result["kind"] == "service_logs" {
+            check(
+                text(&result["lines"]).len() <= 16 * 1024,
+                422,
+                "log payload too large",
+            )?;
+        }
         if result["kind"] == "instance_logs" {
             let size: usize = ["gateway_log", "pair_log", "pair_qr_ascii", "events_log"]
                 .iter()
@@ -866,17 +887,21 @@ async fn events(c: &mut PgConnection, h: &str, b: &V) -> Result<V> {
                 .sum();
             check(size <= 65536, 422, "log payload too large")?;
         }
+        let service = command["runtime_type"] == OPS;
         let expected = match op {
             "delete_instance" => "instance_deleted",
+            "get_instance_logs" if service => "service_logs",
             "get_instance_logs" => "instance_logs",
             "update_instance_model" => "model_updated",
             "pair_whatsapp" => "whatsapp_pair_started",
+            "diagnose_instance" if service => "service_diagnosis",
             "diagnose_instance" => "instance_diagnosis",
             "run_instance_once" => "instance_run",
             "cancel_run" => "run_cancelled",
             _ => "",
         };
-        if !result.is_null() || phase == "succeeded" {
+        // A Hub can expire queued log text before reconnecting. Keep the event sequence valid.
+        if !result.is_null() || (phase == "succeeded" && expected != "service_logs") {
             check(
                 text(&result["kind"]) == expected
                     && ["id", "instance_id"]
@@ -1059,12 +1084,13 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                 'error_code', result_json->>'error_code',
                 'updated_at', updated_at)
              FROM machine_hub_commands
-             WHERE id=$1 AND hub_id=$2 AND operation IN (
+             WHERE id=$1 AND hub_id=$2 AND runtime_type=$3 AND operation IN (
                 'get_instance_logs', 'diagnose_instance', 'inspect_instance',
                 'restart_instance', 'start_instance', 'stop_instance')",
         )
         .bind(command_id)
         .bind(h)
+        .bind(OPS)
         .fetch_optional(pg)
         .await?;
         return row

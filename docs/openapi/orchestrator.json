@@ -6230,6 +6230,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/HubRunCancelledResultV1"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MachineServiceLogsResult"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MachineServiceDiagnosisResult"
                   }
                 ],
                 "discriminator": {
@@ -6241,7 +6247,9 @@
                     "instance_run": "#/components/schemas/HubRunOnceResultV1",
                     "model_updated": "#/components/schemas/HubOpenClawModelResultV1",
                     "run_cancelled": "#/components/schemas/HubRunCancelledResultV1",
-                    "whatsapp_pair_started": "#/components/schemas/HubOpenClawPairResultV1"
+                    "whatsapp_pair_started": "#/components/schemas/HubOpenClawPairResultV1",
+                    "service_logs": "#/components/schemas/MachineServiceLogsResult",
+                    "service_diagnosis": "#/components/schemas/MachineServiceDiagnosisResult"
                   }
                 }
               },
@@ -6900,6 +6908,33 @@
         "title": "HubInstanceScheduleV1",
         "description": "Schedule definition a Hub reports for a `scheduled` instance.\n\nStructural only: cron semantics are validated at the public API edge, and\nactual triggering is a Hub-local responsibility (not part of this revision)."
       },
+      "HubDiscoveryIssueV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service_id",
+          "reason"
+        ],
+        "properties": {
+          "service_id": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "link_unavailable",
+              "invalid_release",
+              "release_untrusted",
+              "scripts_untrusted",
+              "launcher_untrusted",
+              "install_pending",
+              "unit_unavailable"
+            ]
+          }
+        }
+      },
       "HubInventorySnapshotV1": {
         "properties": {
           "protocol_version": {
@@ -6924,6 +6959,13 @@
             "type": "array",
             "maxItems": 4096,
             "title": "Instances"
+          },
+          "discovery_issues": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/HubDiscoveryIssueV1"
+            }
           }
         },
         "additionalProperties": false,
@@ -8541,6 +8583,13 @@
           },
           "resources_stale": {
             "type": "boolean"
+          },
+          "discovery_issues": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/HubDiscoveryIssueV1"
+            }
           }
         },
         "type": "object",

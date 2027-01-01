@@ -6,7 +6,7 @@ fn capabilities(rt: &str) -> Vec<&'static str> {
     if rt == protocol::OPS || rt == "simulated" {
         caps.push("restart_instance");
         if rt == protocol::OPS {
-            caps.push("deploy_instance")
+            caps.extend(["deploy_instance", "get_instance_logs", "diagnose_instance"])
         }
     } else {
         caps.extend(["create_instance", "delete_instance", "cancel_run"]);

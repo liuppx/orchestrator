@@ -21,11 +21,25 @@ struct Rule {
 
 pub(super) struct Discovery {
     rules: BTreeMap<String, Rule>,
+    explicit: HashSet<String>,
     cron: Vec<cron::Rule>,
     root: Option<PathBuf>,
     local: reqwest::Client,
     #[cfg(test)]
     systemctl: Option<PathBuf>,
+}
+
+// The protocol carries fixed reasons only. Local paths and command output stay on this host.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Failure {
+    LinkUnavailable,
+    InvalidRelease,
+    ReleaseUntrusted,
+    ScriptsUntrusted,
+    LauncherUntrusted,
+    InstallPending,
+    UnitUnavailable,
 }
 
 struct Target {
@@ -128,6 +142,7 @@ impl Discovery {
                 "duplicate discovery id"
             );
         }
+        let explicit = map.keys().cloned().collect();
         if let Some(dir) = &root {
             for id in COMPONENTS {
                 if !ops.is_some_and(|ops| ops.contains(id, Some(dir))) {
@@ -140,6 +155,7 @@ impl Discovery {
         }
         Ok(Self {
             rules: map,
+            explicit,
             cron: cron::load(a.get("HUB_CRON_RULES", "[]"))?,
             root,
             local: operations::probe_client()?,
@@ -159,30 +175,40 @@ impl Discovery {
     }
 
     // Pin the active release and its approved launcher. A symlink must never escape the root.
-    fn release(&self, id: &str) -> Option<(PathBuf, String, String)> {
-        let root = self.root.as_ref()?;
+    fn release(&self, id: &str) -> Result<(PathBuf, String, String), Failure> {
+        let root = self.root.as_ref().ok_or(Failure::LinkUnavailable)?;
+        if !trusted(root, true) {
+            return Err(Failure::ReleaseUntrusted);
+        }
         let link = root.join(id);
-        if !trusted(root, true) || !link.is_symlink() {
-            return None;
+        if !link.is_symlink() {
+            return Err(Failure::LinkUnavailable);
         }
-        let dir = link.canonicalize().ok()?;
-        let ver = operations::version(&dir)?;
-        let scripts = dir.join("scripts");
-        let starter = scripts.join("starter.sh");
-        if dir.parent() != Some(root)
-            || dir.file_name()?.to_str()? != format!("{id}-service-{ver}")
-            || !trusted(&dir, true)
-            || !trusted(&scripts, true)
-            || !trusted(&starter, false)
-            || dir
-                .join(".first-install-pending")
-                .try_exists()
-                .unwrap_or(true)
+        let dir = link.canonicalize().map_err(|_| Failure::LinkUnavailable)?;
+        let ver = operations::version(&dir).ok_or(Failure::InvalidRelease)?;
+        if dir != root.join(format!("{id}-service-{ver}")) {
+            return Err(Failure::InvalidRelease);
+        }
+        if !trusted(&dir, true) {
+            return Err(Failure::ReleaseUntrusted);
+        }
+        if dir
+            .join(".first-install-pending")
+            .try_exists()
+            .unwrap_or(true)
         {
-            return None;
+            return Err(Failure::InstallPending);
         }
-        let identity = digest(fs::read(starter).ok()?);
-        Some((dir, ver, identity))
+        let scripts = dir.join("scripts");
+        if !trusted(&scripts, true) {
+            return Err(Failure::ScriptsUntrusted);
+        }
+        let starter = scripts.join("starter.sh");
+        if !trusted(&starter, false) {
+            return Err(Failure::LauncherUntrusted);
+        }
+        let identity = digest(fs::read(starter).map_err(|_| Failure::LauncherUntrusted)?);
+        Ok((dir, ver, identity))
     }
 
     fn ctl(&self, rule: &Rule, action: &str) -> Command {
@@ -206,62 +232,71 @@ impl Discovery {
         cmd
     }
 
-    async fn observe(&self, key: &str, rule: &Rule, approved: &str) -> Option<Target> {
+    async fn unit_state(&self, rule: &Rule, item: &mut V) -> Option<&'static str> {
+        let unit = rule.unit.as_ref()?;
+        let output = timeout(
+            Wait::from_secs(2),
+            self.ctl(rule, "show")
+                .stdout(Stdio::piped())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        if !output.status.success() || output.stdout.len() > 4096 {
+            return None;
+        }
+        let props: HashMap<_, _> = std::str::from_utf8(&output.stdout)
+            .ok()?
+            .lines()
+            .filter_map(|s| s.split_once('='))
+            .collect();
+        if props.get("Id") != Some(&unit.as_str())
+            || props.get("LoadState") != Some(&"loaded")
+            || props.get("NeedDaemonReload") != Some(&"no")
+        {
+            return None;
+        }
+        item["service_source"] = json!(if rule.scope.as_deref() == Some("user") {
+            "systemd-user"
+        } else {
+            "systemd-system"
+        });
+        item["service_unit"] = json!(unit);
+        let state = match *props.get("ActiveState")? {
+            "active" => "running",
+            "inactive" => "stopped",
+            "failed" => "error",
+            "activating" => "starting",
+            _ => "busy",
+        };
+        if state == "running" {
+            if let Some(us) = props
+                .get("ActiveEnterTimestampMonotonic")
+                .and_then(|t| t.parse::<u64>().ok())
+                .filter(|v| *v > 0)
+            {
+                let now = nix::time::clock_gettime(nix::time::ClockId::CLOCK_MONOTONIC).ok()?;
+                item["uptime_seconds"] =
+                    json!((now.tv_sec() as u64).saturating_sub(us / 1_000_000));
+            }
+            if let Some(invocation) = props.get("InvocationID") {
+                item["service_generation"] = json!(digest(invocation));
+            }
+        }
+        Some(state)
+    }
+
+    async fn observe(&self, key: &str, rule: &Rule, approved: &str) -> Result<Target, Failure> {
         let mut item = json!({"runtime_type":protocol::OPS,"instance_id":key,"workload_type":"service",
             "deployment_mode":"service","display_name":rule.id,"port":rule.port,
             "probe":if rule.health_path.is_some(){"http"}else if rule.port.is_some(){"tcp"}else{"none"}});
-        let (directory, mut state, identity) = if let Some(unit) = &rule.unit {
-            let output = timeout(
-                Wait::from_secs(2),
-                self.ctl(rule, "show")
-                    .stdout(Stdio::piped())
-                    .kill_on_drop(true)
-                    .output(),
-            )
-            .await
-            .ok()?
-            .ok()?;
-            if !output.status.success() || output.stdout.len() > 4096 {
-                return None;
-            }
-            let props: HashMap<_, _> = std::str::from_utf8(&output.stdout)
-                .ok()?
-                .lines()
-                .filter_map(|s| s.split_once('='))
-                .collect();
-            if props.get("Id") != Some(&unit.as_str())
-                || props.get("LoadState") != Some(&"loaded")
-                || props.get("NeedDaemonReload") != Some(&"no")
-            {
-                return None;
-            }
-            item["service_source"] = json!(if rule.scope.as_deref() == Some("user") {
-                "systemd-user"
-            } else {
-                "systemd-system"
-            });
-            item["service_unit"] = json!(unit);
-            let state = match *props.get("ActiveState")? {
-                "active" => "running",
-                "inactive" => "stopped",
-                "failed" => "error",
-                "activating" => "starting",
-                _ => "busy",
-            };
-            if state == "running" {
-                if let Some(us) = props
-                    .get("ActiveEnterTimestampMonotonic")
-                    .and_then(|t| t.parse::<u64>().ok())
-                    .filter(|v| *v > 0)
-                {
-                    let now = nix::time::clock_gettime(nix::time::ClockId::CLOCK_MONOTONIC).ok()?;
-                    item["uptime_seconds"] =
-                        json!((now.tv_sec() as u64).saturating_sub(us / 1_000_000));
-                }
-                if let Some(invocation) = props.get("InvocationID") {
-                    item["service_generation"] = json!(digest(invocation));
-                }
-            }
+        let (directory, mut state, identity) = if rule.unit.is_some() {
+            let state = self
+                .unit_state(rule, &mut item)
+                .await
+                .ok_or(Failure::UnitUnavailable)?;
             (None, state, String::new())
         } else {
             let (dir, version, hash) = self.release(&rule.id)?;
@@ -290,7 +325,10 @@ impl Discovery {
                 "running"
             };
         }
-        let fingerprint = digest(serde_json::to_vec(&(rule, &directory, identity)).ok()?);
+        let fingerprint = digest(
+            serde_json::to_vec(&(rule, &directory, identity))
+                .map_err(|_| Failure::InvalidRelease)?,
+        );
         let managed = approved == fingerprint;
         let allowed: Vec<_> = rule
             .actions
@@ -312,10 +350,11 @@ impl Discovery {
         item["observed_state"] = json!(state);
         item["observed_at"] = json!(Utc::now());
         item["capabilities"] = json!(caps);
-        Some(Target { item, directory })
+        Ok(Target { item, directory })
     }
 
-    pub async fn inventory(self: &Arc<Self>, db: &mut Conn, items: &mut Vec<V>) -> A<()> {
+    pub async fn inventory(self: &Arc<Self>, db: &mut Conn, items: &mut Vec<V>) -> A<Vec<V>> {
+        let mut issues = Vec::new();
         let approved: HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
             "SELECT key,value FROM hub_client_meta WHERE key LIKE 'discovered.%'",
         )
@@ -331,25 +370,38 @@ impl Discovery {
                 let rule = rule.clone();
                 let key = key.clone();
                 let discovery = Arc::clone(self);
-                jobs.spawn(async move { discovery.observe(&key, &rule, &approved).await });
+                jobs.spawn(async move {
+                    let result = discovery.observe(&key, &rule, &approved).await;
+                    (key, result)
+                });
             }
             let mut found = Vec::new();
             while let Some(job) = jobs.join_next().await {
-                if let Some(target) = job? {
-                    // A changed rule or release invalidates prior consent, even if rolled back.
-                    let key = text(&target.item["instance_id"]);
-                    if target.item["management"] == "candidate"
-                        && approved.get(key).is_some_and(|old| !old.is_empty())
-                    {
-                        set(db, key, "").await?;
+                let (key, result) = job?;
+                match result {
+                    Err(reason) => {
+                        // Missing optional components are normal on most hosts.
+                        if self.explicit.contains(&key) {
+                            issues
+                                .push(json!({"service_id": self.rules[&key].id, "reason":reason}));
+                        }
                     }
-                    found.push(target.item);
+                    Ok(target) => {
+                        // A changed rule or release invalidates prior consent, even if rolled back.
+                        if target.item["management"] == "candidate"
+                            && approved.get(&key).is_some_and(|old| !old.is_empty())
+                        {
+                            set(db, &key, "").await?;
+                        }
+                        found.push(target.item);
+                    }
                 }
             }
             found.sort_by(|a, b| text(&a["instance_id"]).cmp(text(&b["instance_id"])));
             items.extend(found);
         }
-        Ok(())
+        issues.sort_by(|a, b| text(&a["service_id"]).cmp(text(&b["service_id"])));
+        Ok(issues)
     }
 
     pub async fn execute(&self, db: &mut Conn, c: &V) -> A<V> {
@@ -361,7 +413,7 @@ impl Discovery {
         let approval = meta(db, key).await?;
         let stale =
             || json!({"phase":"rejected","error_code":"STALE_TARGET","observed_state":"unknown"});
-        let Some(target) = self.observe(key, rule, &approval).await else {
+        let Ok(target) = self.observe(key, rule, &approval).await else {
             return Ok(stale());
         };
         let item = &target.item;
@@ -397,7 +449,7 @@ impl Discovery {
                 "SYSTEMD_FAILED"
             }));
         }
-        let Some(after) = self.observe(key, rule, &approval).await else {
+        let Ok(after) = self.observe(key, rule, &approval).await else {
             return Ok(uncertain());
         };
         if after.item["service_fingerprint"] != approval {
@@ -465,9 +517,9 @@ mod tests {
         let dir = root.join("router-service-v1");
         write_private(&dir.join("scripts/starter.sh"), b"exit 0").unwrap();
         symlink(&dir, root.join("router")).unwrap();
-        assert!(source.release("router").is_some());
+        assert!(source.release("router").is_ok());
         symlink(&dir, root.join("node")).unwrap();
-        assert!(source.release("node").is_none());
+        assert_eq!(source.release("node"), Err(Failure::InvalidRelease));
         let manifest = root.join("ops.toml");
         write_private(
             &manifest,
@@ -490,7 +542,7 @@ mod tests {
             fs::Permissions::from_mode(0o666),
         )
         .unwrap();
-        assert!(source.release("router").is_none());
+        assert_eq!(source.release("router"), Err(Failure::LauncherUntrusted));
     }
 
     #[tokio::test]

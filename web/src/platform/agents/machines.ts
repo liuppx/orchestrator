@@ -66,6 +66,12 @@ export type MachineResources = Omit<ResourcePoint, 'sampled_at'> & {
   uptime_seconds: number | null
 }
 
+export type DiscoveryIssue = {
+  service_id: string
+  reason: 'link_unavailable' | 'invalid_release' | 'release_untrusted' | 'scripts_untrusted'
+    | 'launcher_untrusted' | 'install_pending' | 'unit_unavailable'
+}
+
 export type Machine = {
   id: string
   status: string
@@ -83,6 +89,7 @@ export type Machine = {
   resources_stale: boolean
   operations_enabled: boolean
   workloads: Workload[]
+  discovery_issues?: DiscoveryIssue[]
 }
 
 export type MachineEvent = {

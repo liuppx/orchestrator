@@ -189,6 +189,8 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
                                     | "stop_instance"
                                     | "restart_instance"
                                     | "inspect_instance"
+                                    | "diagnose_instance"
+                                    | "get_instance_logs"
                                     | "deploy_instance"
                                     | "run_instance_once"
                             )
@@ -198,6 +200,10 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
             );
             w
         })
+        .collect();
+    let issues: Vec<_> = list(&row["inventory_json"]["discovery_issues"])
+        .iter()
+        .map(|issue| select(issue, "service_id reason"))
         .collect();
     let resources = metrics(&meta["resources"]);
     json!({
@@ -211,7 +217,8 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
         "inventory_revision": row["inventory_revision"],
         "inventory_captured_at": row["inventory_json"]["captured_at"],
         "inventory_stale": !connected || !fresh,
-        "operations_enabled": adapter.is_some(), "workloads": workloads
+        "operations_enabled": adapter.is_some(), "workloads": workloads,
+        "discovery_issues": issues
     })
 }
 

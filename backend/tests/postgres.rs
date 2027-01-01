@@ -1244,6 +1244,191 @@ async fn enrolled_hub_stores_private_credential_and_reports_first_heartbeat() {
 
 #[tokio::test]
 #[ignore = "isolated PostgreSQL"]
+async fn service_logs_are_accepted_only_for_machine_commands_and_bounded() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let token = fs::read_to_string(lab.root.path().join("ops")).unwrap();
+    let post = |path: &str, body: V| {
+        lab.post(&format!("internal/hubs/ops/{path}"), body)
+            .bearer_auth(&token)
+    };
+    let caps = json!(["get_instance_logs"]);
+    request(post("heartbeat", json!({
+        "protocol_version":"1.0","hub_version":"v1","hostname":"test","operating_system":"linux","architecture":"x86_64",
+        "adapters":[{"runtime_type":"yeying-operations","adapter_version":"1.1","capabilities":caps}]
+    })),200).await;
+    let put = |issues: V| {
+        lab.http
+            .put(format!("{}/api/v1/internal/hubs/ops/inventory", lab.base))
+            .bearer_auth(&token)
+            .json(&json!({
+                "protocol_version":"1.0","revision":1,"captured_at":Utc::now(),"discovery_issues":issues,
+                "instances":[{"runtime_type":"yeying-operations","workload_type":"service","instance_id":"api",
+                    "observed_state":"running","observed_at":Utc::now(),"capabilities":caps}]
+            }))
+    };
+    let issue = json!({"service_id":"project","reason":"scripts_untrusted"});
+    for invalid in [
+        json!([issue, issue]),
+        json!([{"service_id":"project","reason":"unstructured text"}]),
+        json!([{"service_id":"project","reason":"scripts_untrusted","path":"/private"}]),
+        json!(
+            (0..33)
+                .map(|n| json!({"service_id":format!("svc{n}"),"reason":"unit_unavailable"}))
+                .collect::<Vec<_>>()
+        ),
+    ] {
+        request(put(invalid), 422).await;
+    }
+    request(put(json!([])), 200).await;
+    let view = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    let item = &view[0]["workloads"][0];
+    assert_eq!(item["capabilities"], caps);
+    let receipt = request(lab.post("public/machines/ops/commands",json!({
+        "operation":"get_instance_logs","target_instance_id":"api","request_id":Uuid::new_v4(),
+        "target_revision":item["target_revision"]
+    })).header("cookie",&cookie),202).await;
+    let id = receipt["command_id"].as_str().unwrap();
+    let claim = request(post("commands:claim", json!({})), 200).await;
+    assert_eq!(
+        claim["commands"][0]["operation_payload"]["kind"],
+        "service_logs"
+    );
+    let event = |lines: &str| {
+        post(
+            "events",
+            json!({
+                "protocol_version":"1.0","after_sequence":0,
+                "events":[{"type":"command","sequence":1,"event_id":Uuid::new_v4(),"occurred_at":Utc::now(),
+                    "command_id":id,"attempt":1,"desired_revision":1,"phase":"succeeded",
+                    "result":{"kind":"service_logs","source":"systemd_journal","unit":"api.service",
+                        "lines":lines,"line_count":1,"truncated":false}}]
+            }),
+        )
+    };
+    request(event(&"a".repeat(16385)), 422).await;
+    request(event(&"字".repeat(6000)), 422).await;
+    request(event("ready"), 200).await;
+    let detail = || {
+        lab.get(&format!("public/machines/ops/commands/{id}"))
+            .header("cookie", &cookie)
+    };
+    assert_eq!(request(detail(), 200).await["result"]["lines"], "ready");
+    q("UPDATE machine_hub_commands SET runtime_type='openclaw' WHERE id=$1")
+        .bind(id)
+        .execute(&lab.pg)
+        .await
+        .unwrap();
+    request(detail(), 404).await;
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn service_inventory_reports_blocked_rules_and_recovers_without_running_scripts() {
+    let lab = Lab::with_service_adopter(false, WALLET, Some(WALLET)).await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let root = lab.root.path();
+    let deploy = root.join("deploy");
+    let release = deploy.join("project-service-v1.0");
+    let scripts = release.join("scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::write(scripts.join("starter.sh"), "touch ran").unwrap();
+    fs::set_permissions(&scripts, fs::Permissions::from_mode(0o775)).unwrap();
+    std::os::unix::fs::symlink(&release, deploy.join("project")).unwrap();
+    fs::write(
+        root.join("backend/.env"),
+        format!(
+            "HUB_DISCOVERY_ROOT={}\nHUB_DISCOVERY_RULES='[{{\"id\":\"project\"}}]'\n",
+            deploy.display()
+        ),
+    )
+    .unwrap();
+    let list = || lab.get("public/machines").header("cookie", &cookie);
+    lab.cycle("ops", &[]).await;
+    let blocked = request(list(), 200).await;
+    assert_eq!(blocked[0]["workloads"], json!([]));
+    assert_eq!(
+        blocked[0]["discovery_issues"],
+        json!([{"service_id":"project","reason":"scripts_untrusted"}])
+    );
+    assert!(!blocked.to_string().contains(root.to_str().unwrap()));
+    let command = |revision: V| {
+        lab.post(
+            "public/machines/ops/commands",
+            json!({
+                "target_instance_id":"discovered.project", "operation":"adopt_service",
+                "request_id":Uuid::new_v4(), "target_revision":revision
+            }),
+        )
+        .header("cookie", &cookie)
+    };
+    request(command(json!("0".repeat(64))), 409).await;
+    fs::set_permissions(&scripts, fs::Permissions::from_mode(0o755)).unwrap();
+    lab.cycle("ops", &[]).await;
+    let view = request(list(), 200).await;
+    assert_eq!(view[0]["discovery_issues"], json!([]));
+    let candidate = &view[0]["workloads"][0];
+    assert_eq!(candidate["management"], "candidate");
+    request(command(candidate["target_revision"].clone()), 202).await;
+    lab.cycle("ops", &[]).await;
+    let managed = request(list(), 200).await;
+    assert_eq!(managed[0]["workloads"][0]["management"], "managed");
+    assert_eq!(
+        managed[0]["workloads"][0]["capabilities"],
+        json!(["unmanage_service"])
+    );
+    assert!(!release.join("ran").exists());
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn service_diagnosis_round_trip_uses_the_operations_adapter() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    lab.enroll("ops").await;
+    let root = lab.root.path();
+    let dir = root.join("api-service-v2");
+    fs::create_dir(&dir).unwrap();
+    let server = serve(Router::new().route("/ready", axum::routing::get(|| async { "ok" }))).await;
+    let port = server.rsplit_once(':').unwrap().1;
+    let manifest = root.join("manifest.toml");
+    fs::write(&manifest, format!("[[services]]\nid='api'\nname='API'\ndirectory='{}'\nport={port}\nhealth_path='/ready'\ndiagnose=true",dir.display())).unwrap();
+    let args = ["--operations", manifest.to_str().unwrap()];
+    lab.cycle("ops", &args).await;
+    let view = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    let item = &view[0]["workloads"][0];
+    assert_eq!(item["capabilities"], json!(["diagnose_instance"]));
+    let receipt = request(
+        lab.post(
+            "public/machines/ops/commands",
+            json!({
+                "target_instance_id":item["instance_id"],"operation":"diagnose_instance",
+                "request_id":Uuid::new_v4(),"target_revision":item["target_revision"]
+            }),
+        )
+        .header("cookie", &cookie),
+        202,
+    )
+    .await;
+    lab.cycle("ops", &args).await;
+    let id = receipt["command_id"].as_str().unwrap();
+    let result = request(
+        lab.get(&format!("public/machines/ops/commands/{id}"))
+            .header("cookie", &cookie),
+        200,
+    )
+    .await;
+    assert_eq!(result["status"], "succeeded");
+    assert_eq!(result["result"]["diagnosis_code"], "SERVICE_HEALTHY");
+    lab.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
 async fn discovery_requires_consent_persists_and_rechecks_release() {
     let lab = Lab::with_enrollment(true).await;
     let cookie = lab.login().await;

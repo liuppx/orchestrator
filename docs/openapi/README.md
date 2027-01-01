@@ -10,6 +10,10 @@
 
 ## 机器接入与命令领取
 
+心跳响应包含 `supports_discovery_issues=true` 时，Hub 可在完整清单中附带 `discovery_issues`。每项限服务 ID 和固定原因码，最多 32 项，同一 ID 不能重复或与同次清单的 `discovered.<id>` 实例并存。新清单省略字段会清空上次异常。`GET /api/v1/public/machines` 按钱包授权返回机器及其异常列表，客户端按机器的 `inventory_stale` 判断时效。排查见[机器运维](../operations/machine-operations.md#3-发现与纳管现有服务)。
+
+机器运维适配器的日志和诊断回执分别使用 `service_logs` 和 `service_diagnosis`。日志正文最多 16 KiB，过期后可为空。机器命令详情仅向有操作权限的钱包返回该机器运维适配器的结果。
+
 | 操作 | 当前路径 |
 | --- | --- |
 | 接入记录查询和签发 | GET、POST `/api/v1/public/machine/enrollments` |

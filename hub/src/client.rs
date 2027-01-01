@@ -2,7 +2,13 @@
 use super::*;
 
 #[derive(Clone, Copy)]
-pub(super) enum CronSupport {
+pub(super) struct ServerFeatures {
+    cron: CronSupport,
+    discovery_issues: bool,
+}
+
+#[derive(Clone, Copy)]
+enum CronSupport {
     None,
     Latest,
     History,
@@ -39,7 +45,7 @@ impl Client {
         );
         Ok(resp)
     }
-    pub(super) async fn heartbeat(&self) -> A<CronSupport> {
+    pub(super) async fn heartbeat(&self) -> A<ServerFeatures> {
         let host = sysinfo::System::host_name()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "local".into());
@@ -63,12 +69,16 @@ impl Client {
             }),
         )
         .await?;
-        Ok(if reply["supports_cron_history"] == true {
+        let cron = if reply["supports_cron_history"] == true {
             CronSupport::History
         } else if reply["supports_cron_observation"] == true {
             CronSupport::Latest
         } else {
             CronSupport::None
+        };
+        Ok(ServerFeatures {
+            cron,
+            discovery_issues: reply["supports_discovery_issues"] == true,
         })
     }
     pub(super) fn operations(&self) -> A<&operations::Operations> {
@@ -99,18 +109,19 @@ impl Client {
         }
         Ok(items)
     }
-    async fn inventory(&self, db: &mut Conn, include_cron: CronSupport) -> A<()> {
+    async fn inventory(&self, db: &mut Conn, features: ServerFeatures) -> A<()> {
         let rev = meta(db, "inventory_revision").await?.parse::<i32>()? + 1;
         let mut items = self.items()?;
         if let Some(ops) = &self.ops {
             ops.probe(&mut items).await?;
         }
+        let mut issues = Vec::new();
         if let Some(source) = &self.discovery {
-            source.inventory(db, &mut items).await?;
+            issues = source.inventory(db, &mut items).await?;
             // External schedules are inventory-only. Never expose them to self.schedules().
-            if !matches!(include_cron, CronSupport::None) {
+            if !matches!(features.cron, CronSupport::None) {
                 items.extend(source.cron_items().map(|mut item| {
-                    if matches!(include_cron, CronSupport::Latest) {
+                    if matches!(features.cron, CronSupport::Latest) {
                         let obs = &mut item["cron_observation"];
                         if let Some(report) = obs.get_mut("report") {
                             *report = select(report, "status updated_at exit_code");
@@ -121,7 +132,10 @@ impl Client {
                 }));
             }
         }
-        let body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":items});
+        let mut body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":items});
+        if features.discovery_issues && !issues.is_empty() {
+            body["discovery_issues"] = V::Array(issues);
+        }
         set(db, "inventory_revision", &rev.to_string()).await?;
         let ack = self.request(Method::PUT, "inventory", body).await?;
         ensure!(ack["accepted_revision"] == rev, "incorrect inventory ack");
@@ -138,15 +152,15 @@ impl Client {
             .await
     }
     pub(super) async fn cycle(&self, db: &mut Conn) -> A<()> {
-        let include_cron = self.heartbeat().await?;
+        let features = self.heartbeat().await?;
         flush(self, db).await?;
-        self.inventory(db, include_cron).await?;
+        self.inventory(db, features).await?;
         let res = self.claim().await?;
         self.mark_ready();
         for c in list(&res["commands"]) {
             self.command(db, c).await?;
             flush(self, db).await?;
-            self.inventory(db, include_cron).await?;
+            self.inventory(db, features).await?;
         }
         self.schedules(db).await?;
         flush(self, db).await?;

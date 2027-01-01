@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, History, RefreshCw, Server } from 'lucide-react'
+import { ArrowLeft, ChevronRight, History, RefreshCw, Server } from 'lucide-react'
 
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
@@ -10,16 +10,12 @@ import { usePlatformSession } from '../../platform/auth/queries'
 import { scheduleLabel } from '../../platform/core/schedule'
 import { CronHistory } from './cron-history'
 import { MachineEnrollment } from './machine-enrollment'
+import { actionName, connection, observed, permissions, sourceLabel } from './machine-labels'
+import { DiscoveryWarning, ServiceDirectory, ServiceViews } from './service-directory'
+import type { DirectoryView, ServiceTarget } from './service-directory'
 import { ResourceStrip } from './machine-resources'
 import './machines.css'
 
-const operationNames = {
-  adopt_service: '纳管', unmanage_service: '解除纳管',
-  inspect_instance: '健康检查', start_instance: '启动', stop_instance: '停止', restart_instance: '重启',
-  deploy_instance: '部署', run_instance_once: '立即运行', schedule: '定时执行',
-  get_instance_logs: '查看日志', diagnose_instance: '诊断',
-}
-const connection: Record<string, string> = { online: '在线', offline: '离线', pending: '待连接' }
 const resultNames: Record<string, string> = {
   pending: '等待接收', queued: '排队中', running: '执行中', succeeded: '成功', failed: '失败',
   rejected: '已拒绝', unknown: '结果未知', expired: '已过期', cancelled: '已取消', superseded: '已替代',
@@ -28,51 +24,12 @@ const time = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
 })
 
-function actionName(action: MachineEvent['operation'], item?: Workload) {
-  if (item?.workload_type === 'task' && action === 'start_instance') return '启用计划'
-  if (item?.workload_type === 'task' && action === 'stop_instance') return '暂停计划'
-  return operationNames[action] ?? action
-}
-
-function sourceLabel(item: Workload) {
-  if (item.service_source === 'release') return '活动版本目录'
-  if (item.service_unit) return (item.service_source === 'systemd-user' ? '用户级' : '系统级') + ' systemd · ' + item.service_unit
-  return '本机清单'
-}
-
-function permissions(item: Workload) {
-  return item.permitted_actions?.map((action) => operationNames[action]).join('、') || '只读监控'
-}
-
 function elapsed(seconds?: number) {
   if (seconds == null) return null
   const minutes = Math.floor(seconds / 60)
   if (minutes < 1) return '已运行不足 1 分钟'
   const hours = Math.floor(minutes / 60)
   return '已运行 ' + (hours ? hours + ' 小时 ' : '') + minutes % 60 + ' 分钟'
-}
-
-function observed(item: Workload) {
-  if (item.cron_observation) return item.schedule ? '已读取计划' : '计划待核实'
-  if (item.service_unit) {
-    switch (item.observed_state) {
-      case 'running': return item.probe === 'http' ? 'HTTP 就绪' : '运行中'
-      case 'stopped': return '已停止'
-      case 'error': return '启动或运行失败'
-      case 'starting': return '启动中'
-      case 'busy': return '状态切换中'
-      case 'degraded': return '运行中 · 未就绪'
-    }
-  }
-  if (item.observed_state === 'not_installed') return '未安装'
-  if (item.observed_state === 'degraded') return item.probe === 'http' ? '未就绪' : '待检查'
-  if (item.workload_type === 'task') {
-    if (!item.schedule) return '手动'
-    return item.observed_state === 'running' ? '已启用' : '已暂停'
-  }
-  if (item.observed_state === 'running') return item.probe === 'http' ? 'HTTP 就绪' : '端口可达'
-  if (item.observed_state === 'stopped') return '端口未通'
-  return '未探测'
 }
 
 function ActivityResult({ event }: { event: MachineEvent }) {
@@ -119,12 +76,19 @@ function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
   )
 }
 
-function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: string | null; stale: boolean }) {
+function MachineDetail({ machine, wallet, stale, focus }: {
+  machine: Machine; wallet: string | null; stale: boolean; focus?: ServiceTarget
+}) {
   const { history, resources, dispatch } = useMachineOperations(wallet, machine.id)
   const [intent, setIntent] = useState<Intent | null>(null)
   const [readCommand, setReadCommand] = useState<{ id: string; operation: 'get_instance_logs' | 'diagnose_instance' } | null>(null)
   const command = useMachineCommand(wallet, machine.id, readCommand?.id, Boolean(readCommand))
+  const workloads = focus
+    ? machine.workloads.filter((item) => item.workload_type === 'service' && item.instance_id === focus.instance)
+    : machine.workloads
+  const issues = (machine.discovery_issues ?? []).filter((issue) => !focus || 'discovered.' + issue.service_id === focus.instance)
   const events = history.data ?? []
+  const visibleEvents = focus ? events.filter((event) => event.instance_id === focus.instance) : events
   const busy = events.find(isActive)
   const outdated = stale || machine.status !== 'online' || machine.inventory_stale !== false
   const disabled = outdated || !machine.operations_enabled || !!busy || dispatch.isPending || !history.isSuccess
@@ -164,8 +128,8 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
         </div>
         {machine.status === 'offline' && <div className="machine-warning">Hub 心跳超时，当前仅显示上次上报的状态，操作已暂停。</div>}
         {machine.status === 'online' && machine.inventory_stale && <div role="status" className="machine-warning">Hub 在线，清单尚未更新。操作已暂停，请检查 Hub 同步和机器时钟。</div>}
-        <ResourceStrip snapshot={machine.resources} points={resources.data ?? []}
-          error={resources.isError} stale={machine.resources_stale || stale} />
+        {!focus && <ResourceStrip snapshot={machine.resources} points={resources.data ?? []}
+          error={resources.isError} stale={machine.resources_stale || stale} />}
         <div className="machine-inventory">
           <strong>{machine.inventory_revision ? '清单 #' + machine.inventory_revision : '等待首次清单'}</strong>
           {machine.inventory_captured_at && <span>{outdated ? '上次采集 ' : '采集于 '}{time.format(new Date(machine.inventory_captured_at))}</span>}
@@ -198,17 +162,21 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
             if (!result.isError) dispatch.reset()
           }}>核对执行记录</Button>
         </div>}
-        {machine.status === 'online' && !machine.operations_enabled && <div className="empty-state">当前 Hub 仅上报主机或运行时信息。要管理服务和任务，可在本机启用服务发现或配置 HUB_OPERATIONS_FILE。</div>}
-        {!outdated && machine.operations_enabled && !machine.workloads.length && <div className="empty-state">已连接。未发现符合条件的服务或任务，请检查本机发现规则和运维清单。</div>}
+        {issues.map((issue) => <DiscoveryWarning key={issue.service_id} issue={issue} stale={outdated} />)}
+        {focus && !issues.length && !workloads.length && <div role="status" className="machine-warning">
+          当前清单中已找不到该服务。请返回列表重新核对机器和服务。
+        </div>}
+        {!focus && machine.status === 'online' && !machine.operations_enabled && <div className="empty-state">当前 Hub 仅上报主机或运行时信息。要管理服务和任务，可在本机启用服务发现或配置 HUB_OPERATIONS_FILE。</div>}
+        {!focus && !outdated && machine.operations_enabled && !workloads.length && !issues.length && <div className="empty-state">已连接。未发现符合条件的服务或任务，请检查本机发现规则和运维清单。</div>}
         {(['service', 'candidate', 'task'] as const).map((kind) => {
-          const rows = machine.workloads.filter((item) => (item.management === 'candidate' ? 'candidate' : item.workload_type) === kind)
+          const rows = workloads.filter((item) => (item.management === 'candidate' ? 'candidate' : item.workload_type) === kind)
           if (!rows.length) return null
           return <div key={kind}>
             <h3 className="machine-group">{{ service: '已纳管服务', candidate: '待纳管服务', task: '任务' }[kind]} <span>{rows.length}</span></h3>
             {kind === 'candidate' && <p className="machine-discovery-note">
               {rows.some((item) => item.capabilities.includes('adopt_service'))
                 ? '请核对来源和允许的操作。确认纳管不会启动或重启服务。'
-                : '仅有该机器权限的接入管理员可以确认纳管。'}
+                : '当前钱包仅可查看，请联系该机器的纳管管理员。'}
             </p>}
             {rows.map((item) => {
               const expired = outdated || item.stale !== false || !item.target_revision
@@ -226,7 +194,9 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
                   </div>
                   <p>{detail} · {kind !== 'task' && item.probe && item.probe !== 'none' ? '探测于 ' : '观测于 '}{time.format(new Date(item.observed_at))}</p>
                   {item.cron_observation && <CronHistory wallet={wallet} hub={machine.id} item={item} />}
-                  {kind === 'candidate' && <p className="machine-permissions">纳管后允许　{permissions(item)}</p>}
+                  {item.management && <p className="machine-permissions">
+                    {kind === 'candidate' ? '纳管后允许' : '本机授权'}　{permissions(item)}
+                  </p>}
                   {!outdated && expired && <p className="machine-failure">观测已过期，等待 Hub 更新后再操作。</p>}
                   {item.deploy_version && item.deploy_version !== item.runtime_version && <p>待部署 {item.deploy_version}</p>}
                   {last && <p className={!isActive(last) && last.status !== 'succeeded' ? 'machine-failure' : ''}>{actionName(last.operation, item)} · {resultNames[last.status]}　{time.format(new Date(last.at))}</p>}
@@ -250,8 +220,9 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
           <Button variant="ghost" size="sm" onClick={() => void history.refetch()} disabled={history.isFetching}>更新记录</Button>
         </div>
         {history.error ? <div className="inline-error" role="alert">无法获取执行记录，操作已暂停。请稍后重试。</div>
-          : !events.length && <div className="empty-state">{history.isLoading ? '正在读取…' : '尚无操作。手动操作和定时执行结果会显示在这里。'}</div>}
-        {events.map((event) => {
+          : !visibleEvents.length && <div className="empty-state">{history.isLoading ? '正在读取…' : focus
+            ? '这台机器最近 30 条记录中没有该服务的操作。' : '尚无操作。手动操作和定时执行结果会显示在这里。'}</div>}
+        {visibleEvents.map((event) => {
           const item = machine.workloads.find((entry) => entry.instance_id === event.instance_id)
           return <div className="machine-event" key={event.id}>
             <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
@@ -274,20 +245,33 @@ function MachineDetail({ machine, wallet, stale }: { machine: Machine; wallet: s
 
 export function MachinesPage() {
   const { session } = usePlatformSession()
-  const query = useMachines(session.walletId)
+  return <MachineWorkspace key={session.walletId} wallet={session.walletId} />
+}
+
+function MachineWorkspace({ wallet }: { wallet: string | null }) {
+  const query = useMachines(wallet)
   const [selectedId, setSelectedId] = useState('')
   const [search, setSearch] = useState('')
+  const [view, setView] = useState<DirectoryView>('machines')
+  const [focus, setFocus] = useState<ServiceTarget | null>(null)
+  const [serviceSearch, setServiceSearch] = useState('')
   const machines = query.data ?? []
-  const filtered = machines.filter((m) => [m.id, m.hostname, ...m.workloads.map((item) => item.display_name)]
+  const focusedMachine = machines.find((machine) => machine.id === focus?.hub)
+  function changeView(next: DirectoryView) {
+    setFocus(null)
+    setView(next)
+  }
+  const filtered = machines.filter((m) => [m.id, m.hostname, ...m.workloads.map((item) => item.display_name),
+    ...(m.discovery_issues ?? []).map((issue) => issue.service_id)]
     .some((value) => value?.toLowerCase().includes(search.toLowerCase().trim())))
   const current = filtered.find((item) => item.id === selectedId) ?? filtered[0]
   return (
     <div className="control-page machines">
       <header className="page-heading">
-        <div><h1>机器运维</h1><p>选择目标机器，检查服务、部署版本或运行任务。</p></div>
+        <div><h1>机器运维</h1><p>查看机器资源，按服务核对版本、运行状态和管理权限。</p></div>
         <div className="machine-actions">
-          <MachineEnrollment key={session.walletId} wallet={session.walletId} machines={machines}
-            select={(id) => { setSelectedId(id); setSearch('') }} />
+          <MachineEnrollment wallet={wallet} machines={machines}
+            select={(id) => { changeView('machines'); setSelectedId(id); setSearch('') }} />
           <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>
             <RefreshCw className={query.isFetching ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />刷新机器
           </Button>
@@ -300,7 +284,19 @@ export function MachinesPage() {
           <strong>当前钱包暂无已授权的机器</strong>
           <span>接入管理员可以添加机器。已有机器请联系管理员授权当前钱包。</span>
         </div></div>}
-      {!!machines.length && <div className="machine-layout">
+      {!!machines.length && <ServiceViews machines={machines} view={view} select={changeView} />}
+      {!!machines.length && view !== 'machines' && (focus ? <>
+        <div className="service-return">
+          <Button variant="outline" size="sm" onClick={() => setFocus(null)}><ArrowLeft size={15} />返回列表</Button>
+          <strong>{focus.name}</strong><span>／</span>{focus.hub}
+        </div>
+        {focusedMachine
+          ? <MachineDetail key={JSON.stringify([focus.hub, focus.instance])}
+              machine={focusedMachine} wallet={wallet} stale={query.isError} focus={focus} />
+          : <div role="status" className="machine-warning">该机器已从授权列表移除，请返回列表。</div>}
+      </> : <ServiceDirectory machines={machines} stale={query.isError} view={view}
+        search={serviceSearch} onSearch={setServiceSearch} select={setFocus} />)}
+      {!!machines.length && view === 'machines' && <div className="machine-layout">
         <aside className="surface-section machine-list" aria-label="机器列表">
           <div className="section-heading"><h2>机器</h2><span>{query.isError ? '状态未知' : machines.filter((m) => m.status === 'online').length + ' / ' + machines.length + ' 在线'}</span></div>
           <div className="machine-search"><Input aria-label="查找机器、服务或任务" placeholder="查找机器、服务或任务" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
@@ -309,12 +305,14 @@ export function MachinesPage() {
             <div><strong>{m.id}</strong><p>{query.isError ? '连接未知' : connection[m.status]} · {m.workloads.filter((item) => item.workload_type === 'service' && item.management !== 'candidate').length} 个服务 · {m.workloads.filter((item) => item.workload_type === 'task').length} 个任务</p>
               {m.workloads.some((item) => item.management === 'candidate') && <p className="machine-permissions">
                 {m.workloads.filter((item) => item.management === 'candidate').length} 个待纳管
-              </p>}</div>
+              </p>}
+              {!!m.discovery_issues?.length && <p className="machine-issue-count">{m.discovery_issues.length} 个发现异常</p>}
+            </div>
             <ChevronRight className="h-4 w-4" />
           </button>)}
           {!current && <div className="empty-state">没有匹配的机器</div>}
         </aside>
-        {current && <MachineDetail key={current.id} machine={current} wallet={session.walletId} stale={query.isError} />}
+        {current && <MachineDetail key={current.id} machine={current} wallet={wallet} stale={query.isError} />}
       </div>}
     </div>
   )
