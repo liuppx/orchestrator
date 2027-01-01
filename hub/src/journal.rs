@@ -106,6 +106,44 @@ pub async fn record(db: &mut Conn, c: &V, result: V) -> A<()> {
     tx.commit().await?;
     Ok(())
 }
+async fn purge_acknowledged_service_logs(db: &mut Conn, ack: i64) -> A<()> {
+    q("UPDATE hub_client_commands
+       SET result_json=json_set(result_json, '$.result', json('null'))
+       WHERE json_extract(payload_json, '$.operation')='get_instance_logs'
+         AND json_extract(result_json, '$.result.kind')='service_logs'
+         AND command_id IN (
+           SELECT json_extract(payload_json, '$.command_id')
+           FROM hub_client_events
+           WHERE sequence<=? AND json_extract(payload_json, '$.result.kind')='service_logs'
+         )")
+    .bind(ack)
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+pub async fn purge_expired_service_logs(db: &mut Conn) -> A<()> {
+    let mut tx = db.begin().await?;
+    q("UPDATE hub_client_events
+       SET payload_json=json_set(payload_json, '$.result', json('null'))
+       WHERE json_extract(payload_json, '$.result.kind')='service_logs'
+         AND json_extract(payload_json, '$.command_id') IN (
+           SELECT command_id FROM hub_client_commands
+           WHERE json_extract(payload_json, '$.operation')='get_instance_logs'
+             AND json_extract(result_json, '$.result.kind')='service_logs'
+             AND julianday(updated_at)<julianday('now', '-24 hours')
+         )")
+    .execute(&mut *tx)
+    .await?;
+    q("UPDATE hub_client_commands
+       SET result_json=json_set(result_json, '$.result', json('null'))
+       WHERE json_extract(payload_json, '$.operation')='get_instance_logs'
+         AND json_extract(result_json, '$.result.kind')='service_logs'
+         AND julianday(updated_at)<julianday('now', '-24 hours')")
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
 pub async fn run_event(db: &mut Conn, rid: &str, state: &str, result: &V) -> A<()> {
     let mut tx = db.begin().await?;
     let row = q(
@@ -175,6 +213,7 @@ pub async fn flush(client: &Client, db: &mut Conn) -> A<()> {
             "incorrect event acknowledgement"
         );
         let mut tx = db.begin().await?;
+        purge_acknowledged_service_logs(&mut tx, ack).await?;
         q("DELETE FROM hub_client_events WHERE sequence<=?")
             .bind(ack)
             .execute(&mut *tx)
@@ -227,5 +266,83 @@ mod tests {
             assert_eq!(meta(&mut db, "next_sequence").await.unwrap(), "3");
             db.close().await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn service_log_results_are_removed_after_ack_and_expiry() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("client.sqlite3");
+        let (_guard, mut db) = open(&file, "machine-a").await.unwrap();
+        let result = json!({
+            "phase":"succeeded",
+            "observed_state":"running",
+            "result":{
+                "kind":"service_logs",
+                "source":"systemd_journal",
+                "unit":"tester-control.service",
+                "lines":"sensitive sample",
+                "line_count":1,
+                "truncated":false
+            }
+        });
+        let acknowledged_id = id();
+        let acknowledged = json!({
+            "command_id":acknowledged_id,
+            "operation":"get_instance_logs",
+            "attempt":1,
+            "desired_revision":1
+        });
+        record(&mut db, &acknowledged, result.clone())
+            .await
+            .unwrap();
+        let sequence: i64 = scalar(
+            "SELECT sequence FROM hub_client_events
+             WHERE json_extract(payload_json, '$.command_id')=?",
+        )
+        .bind(&acknowledged_id)
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+        purge_acknowledged_service_logs(&mut db, sequence)
+            .await
+            .unwrap();
+        let stored: V = scalar("SELECT result_json FROM hub_client_commands WHERE command_id=?")
+            .bind(&acknowledged_id)
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+        assert!(stored["result"].is_null());
+
+        let expired_id = id();
+        let expired = json!({
+            "command_id":expired_id,
+            "operation":"get_instance_logs",
+            "attempt":1,
+            "desired_revision":1
+        });
+        record(&mut db, &expired, result).await.unwrap();
+        let old = (Utc::now() - Duration::hours(25)).to_rfc3339();
+        q("UPDATE hub_client_commands SET updated_at=? WHERE command_id=?")
+            .bind(&old)
+            .bind(&expired_id)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        purge_expired_service_logs(&mut db).await.unwrap();
+        let stored: V = scalar("SELECT result_json FROM hub_client_commands WHERE command_id=?")
+            .bind(&expired_id)
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+        let event: V = scalar(
+            "SELECT payload_json FROM hub_client_events
+             WHERE json_extract(payload_json, '$.command_id')=?",
+        )
+        .bind(&expired_id)
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+        assert!(stored["result"].is_null());
+        assert!(event["result"].is_null());
     }
 }

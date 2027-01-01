@@ -1051,7 +1051,11 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                     WHEN status='running' AND (expires_at<=now() OR lease_expires_at<=now()) THEN 'unknown'
                     WHEN status='pending' AND (expires_at<=now() OR issued_at<now()-interval '60 seconds') THEN 'expired'
                     ELSE status END,
-                'result', CASE WHEN status='succeeded' THEN result_json->'result' ELSE NULL END,
+                'result', CASE
+                    WHEN status='succeeded'
+                      AND (operation<>'get_instance_logs' OR updated_at>=now()-interval '24 hours')
+                    THEN result_json->'result'
+                    ELSE NULL END,
                 'error_code', result_json->>'error_code',
                 'updated_at', updated_at)
              FROM machine_hub_commands

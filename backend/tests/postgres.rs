@@ -283,6 +283,7 @@ impl Lab {
 async fn expired_service_log_results_are_purged_from_commands_and_events() {
     let lab = Lab::setup().await;
     lab.enroll("ops").await;
+    let cookie = lab.login().await;
     let command_id = Uuid::new_v4();
     let event_id = Uuid::new_v4();
     let expired = Utc::now() - Duration::hours(25);
@@ -315,6 +316,13 @@ async fn expired_service_log_results_are_purged_from_commands_and_events() {
     .execute(&lab.pg)
     .await
     .unwrap();
+    let detail = request(
+        lab.get(&format!("public/machines/ops/commands/{command_id}"))
+            .header("cookie", &cookie),
+        200,
+    )
+    .await;
+    assert!(detail["result"].is_null());
     db::purge_service_log_results(&lab.app).await.unwrap();
     let command: V = scalar("SELECT result_json FROM machine_hub_commands WHERE id=$1")
         .bind(command_id.to_string())

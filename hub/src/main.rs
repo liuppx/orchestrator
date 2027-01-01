@@ -224,8 +224,14 @@ async fn main() -> A<()> {
         return Ok(());
     }
     let (_lock, mut db) = journal::open(&client.db, &hub).await?;
+    if let Err(error) = journal::purge_expired_service_logs(&mut db).await {
+        eprintln!("Failed to purge expired service log results: {error}");
+    }
     loop {
         let res = tokio::select! {_=shutdown()=>break,r=client.cycle(&mut db)=>r};
+        if let Err(error) = journal::purge_expired_service_logs(&mut db).await {
+            eprintln!("Failed to purge expired service log results: {error}");
+        }
         if args.once {
             return res;
         }
