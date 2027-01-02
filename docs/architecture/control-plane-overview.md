@@ -11,6 +11,8 @@
 - 机器运维支持活动目录和指定 systemd 单元发现。候选项只有确认纳管后才能执行本机授权的动作。`adopt_service` 和 `unmanage_service` 沿用机器命令 API，可由 `HUB_MACHINE_ADOPTERS` 中的按机器授权钱包或全局接入管理员执行。该授权只开放机器查看和服务纳管变更。机器启停、发布和任务命令仍需 `HUB_MACHINE_OPERATORS` 权限。
 - 每台机器可用一个 Hub 同时启用服务清单、计划任务和多种运行时。机器运维工作台展示主机资源及一小时趋势、清单编号、探测时间与陈旧状态，并执行授权的服务操作、固定发布脚本、健康检查及手动或计划任务。
 - Node Registry 的签名 `AgentRuntime` 制品可由生命周期 worker 验签后转成经过 schema 校验的 Hub 命令，安装到匹配 Runtime Adapter 的目标机器。现有 Compose 社区应用继续走受限的单节点部署链。
+- 机器操作员可以为本机授权的脚本[在线发布任务](../operations/machine-operations.md#在线发布-hub-托管任务)。Backend 保存版本，Hub 通过心跳同步并在清单中回报应用版本。Hub 在运行前重新验证指纹。启用计划和立即运行各自需要独立确认。
+
 - [任务中心](../operations/machine-operations.md#跨机器任务中心)按机器和任务展示系统 cron 报告与 Hub 实际执行，区分计划开关、预计下次时间和执行结果。[发布](../operations/machine-operations.md#6-发布和回退)按机器核对固定目标版本并进入单服务部署确认。
 - [系统计划](../operations/machine-operations.md#系统计划发现和纳管)由 Hub 按本机配置只读发现，Backend 保存纳管关系，计划缺失时可触发告警。控制台不向发现的计划下发执行指令。
 - Backend 在后台巡检[告警](../operations/machine-operations.md#告警处理与恢复)，记录处理与恢复状态。可为所有机器配置共享 Webhook，通知链接经登录后按当前钱包授权定位。

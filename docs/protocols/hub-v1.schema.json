@@ -1055,6 +1055,16 @@
         },
         "supports_system_tasks": {
           "type": "boolean"
+        },
+        "supports_task_templates": {
+          "type": "boolean"
+        },
+        "task_definitions": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/HubTaskDefinitionV1"
+          }
         }
       },
       "required": [
@@ -1216,6 +1226,13 @@
         },
         "system_task_scan": {
           "$ref": "#/$defs/HubSystemTaskScanV1"
+        },
+        "task_templates": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/HubTaskTemplateV1"
+          }
         }
       },
       "required": [
@@ -2202,6 +2219,11 @@
         "service_generation": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "task_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
         }
       },
       "required": [
@@ -2810,6 +2832,83 @@
               }
             }
           }
+        }
+      }
+    },
+    "HubTaskTemplateV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "timeout_seconds",
+        "fingerprint"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "HubTaskDefinitionV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template_id",
+        "revision",
+        "fingerprint",
+        "name",
+        "timeout_seconds",
+        "schedule"
+      ],
+      "properties": {
+        "template_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HubInstanceScheduleV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     }

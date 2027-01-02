@@ -18,6 +18,10 @@
 
 ## 机器任务与计划
 
+- `GET /api/v1/public/machines` 返回 `can_publish_tasks`。仅机器操作员可见 `task_templates` 和 `task_publications`。发布状态有 `pending`、`applied`、`authorization_changed`，分别表示等待回报、最近清单已匹配、脚本授权已变化或缺失。判断当前状态时需同时检查机器在线和清单新鲜度。
+- `PUT /api/v1/public/machines/{hub_id}/task-publications/{template_id}` 接收 `expected_revision`（首次为 0）、`fingerprint`、`name`、`timeout_seconds`、`schedule`（手动为 null）。成功返回 200 及已保存的版本定义。仅服务纳管者返回 403，未授权机器返回 404，版本冲突、授权变化、清单过期、计划未暂停或操作未完成返回 409，参数不合法返回 422。
+- 心跳声明 `supports_task_templates=true` 后 Hub 可上报 `task_templates`。Backend 仅通过该机器的心跳 `task_definitions` 返回与最近授权匹配的最新版本。清单中的 `task_revision` 参与 `target_revision` 计算。发布和启用是两个独立操作。
+
 - `GET /api/v1/public/machines` 的任务条目返回 `next_run_at`，表示当前时间之后的预计计划时刻。未启用、观测过期或缺少起点时为空。Hub 托管任务有执行事件时包含 `latest_run`，外部系统 cron 沿用 `cron_observation.report`。
 - `GET /api/v1/public/machines/{hub_id}/task-runs?instance_id=...` 仅向具有机器查看权限的钱包返回当前清单中 Hub 托管任务的最近 30 次执行，按最新事件序号倒序。每个 `run_id` 保留最后一个事件，响应省略日志和原始命令。缺失或非法 ID 返回 422，未授权、未登记任务、服务或系统 cron 返回 404。系统 cron 历史继续请求同级 `cron-reports`。
 - 心跳响应声明 `supports_interval_anchor=true` 后，新 Hub 才在已启用的运维间隔任务中携带 `schedule_enabled_at`。该字段仅用于估算，不改变命令确认版本。先升级 Backend，确认已应用迁移 `0017_machine_task_runs` 和后续迁移，再升级 Web 和各 Hub。

@@ -7,7 +7,7 @@
 ## 当前能力边界
 
 - 中心通过完整钱包地址控制接入和运维权限。`HUB_ENROLLMENT_ADMINS` 控制新增机器，`HUB_MACHINE_ADOPTERS` 按机器指定服务纳管管理员，`HUB_MACHINE_OPERATORS` 按机器指定操作人员。
-- 服务来自本机清单和已启用的发现规则。Hub 执行的任务由 `HUB_OPERATIONS_FILE` 登记，已有系统 cron 可用 `HUB_CRON_RULES` 只读观测。开启 `HUB_TASK_DISCOVERY` 后也能[自动发现系统计划](#系统计划发现和纳管)。
+- 服务来自本机清单和已启用的发现规则。Hub 执行的脚本由 `HUB_OPERATIONS_FILE` 授权，计划可以在本机配置或通过控制台发布，已有系统 cron 可用 `HUB_CRON_RULES` 只读观测。开启 `HUB_TASK_DISCOVERY` 后也能[自动发现系统计划](#系统计划发现和纳管)。
 - 每台机器的 Machine Hub 必须使用自己的 HUB_ID、短期凭证、SQLite 状态库和配置文件。不要复制其他机器的凭证或本地状态。
 - 服务启停通过本机模块的 `scripts/starter.sh` 或精确指定的 systemd 单元完成。显式清单还可配置 `scripts/health-check.sh --level all`。控制台显示检查结果、退出码和安全错误码，不显示脚本 stdout、stderr 或日志文件内容。
 - 定时任务由本机执行。计划初始暂停。每次执行最多等待配置的 1 至 900 秒，超时会终止子进程组。控制面不可达时，Hub 不能收取新命令，也不能回传结果。恢复后最多执行一个最近错过的计划时隙。
@@ -72,7 +72,7 @@ Backend 连接 PostgreSQL 后约每 15 秒巡检一次，即使无人登录也�
 
 ## 1. 部署 Backend 和配置机器授权
 
-从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0019_system_tasks`，更新 Backend 和 Web 后再逐台更新 Hub。Backend 启动自动执行迁移。跨过 0017 升级时会在现有事件表上创建索引，创建期间可能暂时阻塞事件写入，历史事件量大时请预留升级窗口。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
+从旧版升级时先暂停操作并等待在途命令结束。按[部署与运维](deployment.md)备份和迁移中心库至 `0020_machine_task_publications`，更新 Backend 和 Web 后再逐台更新 Hub。Backend 启动自动执行迁移。跨过 0017 升级时会在现有事件表上创建索引，创建期间可能暂时阻塞事件写入，历史事件量大时请预留升级窗口。迁移后等待首次新清单，旧版 Web 或 API 调用方提交命令缺少 `target_revision` 会收到 422。新 Hub 会上传 `probe`，旧 Backend 的严格 schema 会拒收该清单。回退时先停新 Hub，再按备份恢复匹配的中心版本。
 
 Backend 使用 PostgreSQL，并完成 SQL 迁移。在中心 `backend/.env` 中配置非默认的高熵 `HUB_SESSION_SECRET`，并按需要配置以下授权。
 
@@ -185,7 +185,7 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 1. 在受控运维网络调用管理员接口 `GET /api/v1/internal/hubs/{hub_id}/credentials`，通过状态、签发时间和最近使用时间确认在用的 `credential_id`。有多个活跃凭证且无法确定使用者时，先核实机器身份。
 2. 在 Backend 的 `.env` 设置 `HUB_CREDENTIAL_AUTO_ROTATION`，示例见[模板](../../backend/.env.template)。每个 Hub ID 只能指定一个凭证 UUID。填固定 Hub ID，显示名称可以独立变更。默认空对象关闭续期。只在中心保存该配置。
-3. 按顺序更新中心和 Hub，确认就绪接口返回 `0019_system_tasks`。反向代理放行机器的两个 [POST 接口](../openapi/README.md#机器凭证自动轮换)，保留 Authorization，禁用请求和响应正文日志。Hub 账号需要独占凭证文件和可写的持久目录，建议目录 `0700`、文件 `0600`。启用 systemd 文件保护时把该目录加入 `ReadWritePaths`。
+3. 按顺序更新中心和 Hub，确认就绪接口返回 `0020_machine_task_publications`。反向代理放行机器的两个 [POST 接口](../openapi/README.md#机器凭证自动轮换)，保留 Authorization，禁用请求和响应正文日志。Hub 账号需要独占凭证文件和可写的持久目录，建议目录 `0700`、文件 `0600`。启用 systemd 文件保护时把该目录加入 `ReadWritePaths`。
 4. 进入窗口后，Hub 收到心跳提示并申请候选令牌，先写入凭证同目录的私有文件，持久化后再用候选令牌确认。确认成功时旧令牌失效，Hub 原子替换本地文件。管理员接口中的 `rotated_at` 会更新，`pending_until` 清空。检查心跳和清单继续前进，无须重启服务。
 
 **失败恢复和回退**
@@ -199,7 +199,7 @@ macOS 或本地试验可在控制台勾选「前台运行」，使用 `./scripts
 
 ### 3.1 发现活动版本目录
 
-本阶段沿用中心迁移 `0019_system_tasks` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
+本阶段沿用中心迁移 `0020_machine_task_publications` 和 Hub 本机 SQLite。先升级中心 Backend 和 Web，再升级 Hub。旧 Backend 的严格协议校验不认识发现字段。回退时先在 Hub 关闭发现并重启，再回退中心。已有的显式清单仍可使用。
 
 在受管机器的 `.env` 中增加一行并重启该机器上已有的 Hub。
 
@@ -324,11 +324,11 @@ log_unit = "tester-control.service"
 - Hub 托管任务展示最近一次实际执行的触发方式、开始时间、结果、耗时和错误码。展开「执行历史」查看该任务最近 30 次上报，每次运行只显示最后一个状态。未开始就被拒绝、过期的命令可在「执行记录」中排查。
 - 「已启用」描述调度开关。手动运行不会改动开关或重置计划。启用、暂停、立即运行仍需本机开放相应能力、机器操作权限和二次确认。系统 cron 不提供这些操作。
 - 日期按浏览器本地时区展示。预计下次按 cron 配置时区或 Hub 间隔计划的启用时刻计算，实际启动可能受轮询、机器负载、停机和补跑影响。旧 Hub 未提供间隔起点时显示「暂无法推算」。手动、暂停、离线、过期和无有效计划的任务不显示预测时间。离线或观测过期时只保留历史结果。
-- 「任务执行」展示 `HUB_OPERATIONS_FILE` 的任务和 `HUB_CRON_RULES` 登记的系统 cron。「系统计划」展示 Hub 自动发现的计划及其纳管状态。Agent Runtime 实例在「运行时实例」管理。
+- 「任务执行」展示已同步的在线任务、本机固定任务和 `HUB_CRON_RULES` 登记的系统 cron。「系统计划」展示 Hub 自动发现的计划及其纳管状态。Agent Runtime 实例在「运行时实例」管理。
 
 ### 系统计划发现和纳管
 
-先备份中心库，升级 orchestrator-service 并确认就绪接口返回 `0019_system_tasks`。再逐台更新 orchestrator-hub。Hub 仅在 Backend 心跳声明支持后上报新字段。现有机器默认关闭自动发现。
+先备份中心库，升级 orchestrator-service 并确认就绪接口返回 `0020_machine_task_publications`。再逐台更新 orchestrator-hub。Hub 仅在 Backend 心跳声明支持后上报新字段。现有机器默认关闭自动发现。
 
 1. 在目标 Hub 安装目录的 `.env` 选择需要的来源。源码运行时配置 `backend/.env`。以下示例适用于调度时区确认为上海的机器。
 
@@ -396,6 +396,38 @@ HUB_CRON_RULES='[{"file":"daily-check","name":"每日巡检","timezone":"Asia/Sh
     schedule = { kind = "cron", expr = "0 3 * * *", timezone = "Asia/Shanghai" }
 
 Orchestrator 里新建的任务计划默认为暂停，必须由授权人员点击“启用计划”。写入、重启 Hub 后，请先确认清单中脚本路径和计划符合预期，再启用。interval 最小为 60 秒，cron 使用 5 个字段，最长执行时间为 900 秒。
+
+### 在线发布 Hub 托管任务
+
+先升级中心 Backend 和 Web，再升级目标机器的 Hub。默认无脚本授权。仅机器操作员可以发布。已有 `[[tasks]]` 仍在本机维护，系统 cron、用户 crontab 和 systemd timer 保持只读。
+
+**在机器上授权一次**
+
+将可信的非交互式 Bash 脚本放到受控目录，在 `HUB_OPERATIONS_FILE` 指向的清单加入以下配置。一个脚本文件只能绑定一个模板，不能同时登记为固定任务。模板 ID 在同一台机器的服务、任务和模板之间唯一。固定任务和模板合计最多 128 项。
+
+```toml
+[[task_templates]]
+id = "daily-audit"
+name = "每日只读巡检"
+script = "/opt/operations/daily-audit.sh"
+timeout_seconds = 120
+```
+
+脚本使用绝对路径，大小为 1 字节至 1 MiB。文件和父目录均不得允许组或其他用户写入。Hub 在脚本所在目录用 `/bin/bash -s` 运行校验过的内容，标准输入用于传递脚本。脚本不能依赖 `$0`、交互输入或命令行参数。指纹覆盖模板配置和脚本文件内容，脚本引用的外部程序和文件仍需本机管理员保护。
+
+在已配置的 Hub 包根执行 `bin/orchestrator-machine-hub --check`，核对模板 ID、显示名、指纹和超时上限，通过后重启该 Hub。缺失或不安全的脚本会导致清单启动校验失败。控制台只接收授权摘要，不能提交路径、参数、环境变量或脚本正文。
+
+**在控制台发布和验证**
+
+1. 进入「机器运维 → 任务 → 任务执行 → 新建任务」。选择在线机器和未使用的授权脚本，核对 Hub ID。每台机器的每个模板只允许一项任务。
+2. 输入名称，选择仅手动、固定间隔（60 至 31536000 秒）或五段 Cron。Cron 必须指定 IANA 时区，表单默认 `Asia/Shanghai`。超时为 1 至 900 秒，且不超过本机模板上限。
+3. 点击「核对配置」，核对机器、脚本指纹和计划后确认发布。等待 Hub 在心跳中获取新版本并回报清单。待同步期间无法对旧版本发起操作。
+4. 在任务详情核对「已应用」和版本。可先「立即运行」一次，检查执行历史和告警。超时会终止进程组，记录 `TASK_TIMEOUT`。新计划初始暂停，停掉同一工作的其他触发器后才点击「启用计划」。
+5. 修改计划前点击「暂停计划」，等 Hub 确认并结束在途操作，再点击「编辑任务」。每次发布递增版本，保留同一任务的执行历史。修改后需再次启用。
+
+**撤销与恢复**
+
+停止调度时先暂停计划。撤销授权时，等任务结束，从本机清单移除模板并重启 Hub，再移除脚本。控制台保留发布记录并提示授权缺失。已开始的进程不会因在磁盘上编辑清单而自动停止。脚本内容变化后旧指纹失效，请先核实变更，执行 `--check` 并重启 Hub，再在「任务执行」中核对新指纹并重新发布。回退到旧 Hub 前先暂停所有在线计划并从清单移除 `[[task_templates]]`。
 
 ## 5. 常驻运行与值班
 

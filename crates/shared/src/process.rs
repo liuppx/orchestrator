@@ -29,6 +29,10 @@ impl Drop for Group {
         }
     }
 }
+#[derive(Debug, thiserror::Error)]
+#[error("process deadline exceeded")]
+pub struct DeadlineExceeded;
+
 pub async fn process(mut cmd: Command, secs: u64) -> anyhow::Result<i32> {
     let mut child = cmd.process_group(0).kill_on_drop(true).spawn()?;
     let mut guard = Group(child.id().map(|pid| Pid::from_raw(pid as i32)));
@@ -39,7 +43,7 @@ pub async fn process(mut cmd: Command, secs: u64) -> anyhow::Result<i32> {
                 let _ = killpg(pid, Signal::SIGTERM);
             }
             sleep(Wait::from_millis(300)).await;
-            anyhow::bail!("process deadline exceeded")
+            anyhow::bail!(DeadlineExceeded)
         }
     };
     guard.0 = None;

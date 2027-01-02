@@ -235,6 +235,13 @@ async fn main() -> A<()> {
         {
             println!("{scan}");
         }
+        if !args.check_release
+            && let Some(ops) = &client.ops
+        {
+            for template in ops.advertised() {
+                println!("{template}");
+            }
+        }
         println!("Hub preflight passed: hub={hub} credential=readable adapters={adapters:?}");
         return Ok(());
     }

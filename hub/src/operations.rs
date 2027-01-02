@@ -1,5 +1,7 @@
 use super::*;
 use protocol::OPS;
+mod publications;
+use publications::Template;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -14,6 +16,8 @@ struct Manifest {
     services: Vec<Service>,
     #[serde(default)]
     tasks: Vec<Task>,
+    #[serde(default)]
+    task_templates: Vec<Template>,
 }
 fn timeout() -> u64 {
     300
@@ -81,6 +85,8 @@ struct Task {
     timeout_seconds: u64,
     script: PathBuf,
     schedule: Option<Schedule>,
+    #[serde(skip)]
+    revision: Option<u64>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,9 +103,17 @@ enum Entry {
 }
 pub(super) struct Operations {
     items: BTreeMap<String, Entry>,
+    templates: BTreeMap<String, Template>,
     markers: PathBuf,
     local: reqwest::Client,
     journalctl: PathBuf,
+}
+fn valid_key(key: &str) -> bool {
+    key.len() <= 48
+        && key.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && key
+            .bytes()
+            .all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || b"_-".contains(&x))
 }
 fn approved(p: &Path) -> bool {
     p.is_absolute()
@@ -223,19 +237,20 @@ pub(super) fn probe_client() -> A<reqwest::Client> {
 }
 impl Operations {
     pub fn contains(&self, id: &str, root: Option<&Path>) -> bool {
-        self.items.values().any(|entry| match entry {
-            Entry::Service(s) => {
-                s.id == id
-                    || root.is_some_and(|r| {
-                        let link = r.join(id);
-                        s.directory == link
-                            || link
-                                .canonicalize()
-                                .is_ok_and(|dir| s.directory.canonicalize().is_ok_and(|p| p == dir))
-                    })
-            }
-            Entry::Task(t) => t.id == id,
-        })
+        self.templates.contains_key(id)
+            || self.items.values().any(|entry| match entry {
+                Entry::Service(s) => {
+                    s.id == id
+                        || root.is_some_and(|r| {
+                            let link = r.join(id);
+                            s.directory == link
+                                || link.canonicalize().is_ok_and(|dir| {
+                                    s.directory.canonicalize().is_ok_and(|p| p == dir)
+                                })
+                        })
+                }
+                Entry::Task(t) => t.id == id,
+            })
     }
     pub fn load(path: &Path, db: &Path) -> A<Self> {
         ensure!(
@@ -244,10 +259,11 @@ impl Operations {
         );
         let cfg: Manifest = toml::from_str(&fs::read_to_string(path)?)?;
         ensure!(
-            cfg.tasks.len() <= 128 && cfg.services.len() <= 128,
+            cfg.tasks.len() + cfg.task_templates.len() <= 128 && cfg.services.len() <= 128,
             "too many workloads"
         );
         let mut items = BTreeMap::new();
+        let mut scripts = std::collections::HashSet::new();
         let mut names = std::collections::HashSet::new();
         let digest_pattern = regex::Regex::new("^[a-f0-9]{64}$")?;
         let version_pattern = regex::Regex::new(r"^v[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{7}$")?;
@@ -328,6 +344,8 @@ impl Operations {
                 }
                 Entry::Task(t) => {
                     ensure!(approved(&t.script), "invalid task script");
+                    let meta = t.script.metadata()?;
+                    scripts.insert((meta.dev(), meta.ino()));
                     if let Some(x) = &t.schedule {
                         protocol::schedule(&json!(x))?
                     }
@@ -335,12 +353,7 @@ impl Operations {
                 }
             };
             ensure!(
-                names.insert(key.clone())
-                    && key.len() <= 48
-                    && key.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-                    && key.bytes().all(|x| x.is_ascii_lowercase()
-                        || x.is_ascii_digit()
-                        || b"_-".contains(&x)),
+                names.insert(key.clone()) && valid_key(key),
                 "invalid or duplicate workload"
             );
             ensure!(
@@ -349,7 +362,13 @@ impl Operations {
             );
             items.insert(format!("ops.{key}.{}", &digest(body)[..16]), item);
         }
+        let mut templates = BTreeMap::new();
+        for template in cfg.task_templates {
+            let t = template.load(&mut names, &mut scripts)?;
+            templates.insert(t.id.clone(), t);
+        }
         Ok(Self {
+            templates,
             local: probe_client()?,
             items,
             journalctl: PathBuf::from("/usr/bin/journalctl"),
@@ -360,7 +379,7 @@ impl Operations {
         })
     }
     pub fn enabled(&self, key: &str) -> Option<DateTime<Utc>> {
-        fs::read_to_string(self.markers.join(key))
+        fs::read_to_string(self.marker(key))
             .ok()?
             .trim()
             .parse()
@@ -407,7 +426,14 @@ impl Operations {
             }
             Entry::Task(t) => {
                 let enabled = self.enabled(key).is_some();
-                let valid = approved(&t.script);
+                if let Some(revision) = t.revision {
+                    v["task_revision"] = json!(revision);
+                }
+                let valid = if t.revision.is_some() {
+                    self.templates[&t.id].verified().is_ok()
+                } else {
+                    approved(&t.script)
+                };
                 v["display_name"] = json!(t.name);
                 v["workload_type"] = json!("task");
                 if valid {
@@ -491,20 +517,26 @@ impl Operations {
         }
         match item {
             Entry::Task(t) => {
-                let marker = self.markers.join(key);
+                let marker = self.marker(key);
                 if op == "run_instance_once" {
                     let start = Utc::now();
-                    let code = script(
-                        &t.script,
-                        &[],
-                        t.script.parent().unwrap(),
-                        t.timeout_seconds.min(
-                            c["operation_payload"]["timeout_seconds"]
-                                .as_u64()
-                                .unwrap_or(900),
-                        ),
-                    )
-                    .await?;
+                    let result = self
+                        .run_script(
+                            t,
+                            t.timeout_seconds.min(
+                                c["operation_payload"]["timeout_seconds"]
+                                    .as_u64()
+                                    .unwrap_or(900),
+                            ),
+                        )
+                        .await;
+                    let code = match result {
+                        Ok(code) => code,
+                        Err(e) if e.is::<orchestrator_shared::process::DeadlineExceeded>() => {
+                            return Ok(failed("TASK_TIMEOUT"));
+                        }
+                        Err(e) => return Err(e),
+                    };
                     return Ok(run_result(
                         c,
                         start,

@@ -8,6 +8,7 @@ import { profileMatches, profileTerms, isActive, useMachineCommand, useMachineOp
 import type { Machine, MachineProfile, MachineEvent, MachineOperation, Workload } from '../../platform/agents/machines'
 import { usePlatformSession } from '../../platform/auth/queries'
 import { scheduleLabel } from '../../platform/core/schedule'
+import { NewTask, EditTask } from './task-publisher'
 import { TaskHistory } from './task-history'
 import { ReleaseDirectory } from './release-directory'
 import { SystemTasks } from './system-tasks'
@@ -214,6 +215,7 @@ function MachineDetail({ machine, wallet, stale, focus, onRenamed, onProfileSave
                   </div>
                   <p>{detail} · {kind !== 'task' && item.probe && item.probe !== 'none' ? '探测于 ' : '观测于 '}{time.format(new Date(item.observed_at))}</p>
                   {kind === 'task' && item.schedule && <p>预计下次（本地时间） · {nextSlot(item, expired)}</p>}
+                  {item.task_revision && <EditTask machine={machine} item={item} wallet={wallet} disabled={disabled || expired} />}
                   {kind === 'task' && <TaskHistory wallet={wallet} hub={machine.id} item={item} />}
                   {item.management && <p className="machine-permissions">
                     {kind === 'candidate' ? '纳管后允许' : '本机授权'}　{permissions(item)}
@@ -340,9 +342,10 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
                 onClick={() => setSystemView(false)}>任务执行</Button>
               <Button size="sm" variant={systemView ? 'outline' : 'ghost'} aria-pressed={systemView}
                 onClick={() => setSystemView(true)}>系统计划 · {scoped.reduce((n, m) => n + (m.system_tasks?.length ?? 0), 0)}</Button>
+              {!systemView && <NewTask key={wallet} wallet={wallet} machines={scoped} stale={query.isError} />}
             </div>
             {systemView ? <SystemTasks machines={scoped} wallet={wallet} stale={query.isError} />
-              : <TaskDirectory machines={scoped} stale={query.isError} search={taskSearch} onSearch={setTaskSearch}
+              : <TaskDirectory wallet={wallet} machines={scoped} stale={query.isError} search={taskSearch} onSearch={setTaskSearch}
               filter={taskFilter} onFilter={setTaskFilter} select={setFocus} />}
           </>
           : view === 'releases'

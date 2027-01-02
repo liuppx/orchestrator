@@ -8,6 +8,7 @@ mod observations;
 pub(crate) mod profiles;
 mod rotation;
 mod system_tasks;
+mod task_publications;
 mod task_runs;
 pub(super) use enrollment::managed;
 use protocol::{OPS, target_revision, validate_command};
@@ -265,13 +266,16 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
                 "protocol_version":"1.0","server_time":now,
                 "heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,
                 "supports_cron_observation":true,"supports_cron_history":true,
-                "supports_discovery_issues":true,"supports_interval_anchor":true,"supports_system_tasks":true,"credential_rotation_due":rotation_due
+                "supports_discovery_issues":true,"supports_interval_anchor":true,"supports_system_tasks":true,
+                "supports_task_templates":true,"task_definitions":task_publications::desired(c,&hub).await?,
+                "credential_rotation_due":rotation_due
             })
         }
         ["inventory"] => {
             if let Some(scan) = b.get("system_task_scan") {
                 system_tasks::validate(scan)?;
             }
+            distinct(&b["task_templates"], "id")?;
             distinct(&b["instances"], "instance_id")?;
             distinct(&b["discovery_issues"], "service_id")?;
             for issue in list(&b["discovery_issues"]) {
@@ -284,6 +288,14 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             }
             for item in list(&b["instances"]) {
                 distinct(&item["capabilities"], "")?;
+                let published = item["runtime_type"] == OPS
+                    && text(&item["instance_id"]).starts_with("published.");
+                check(
+                    published == item.get("task_revision").is_some()
+                        && (!published || item["workload_type"] == "task"),
+                    422,
+                    "invalid published task",
+                )?;
                 if let Some(anchor) = item.get("schedule_enabled_at") {
                     check(
                         item["runtime_type"] == OPS
@@ -599,6 +611,7 @@ pub(super) async fn issue(
             409,
             "当前服务尚未纳管或未开放此操作",
         )?;
+        task_publications::confirm(&mut tx, &hub, item).await?;
         let revision = target_revision(item);
         check(
             confirmation.is_none_or(|expected| expected == revision),
@@ -1022,6 +1035,7 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
         let mut conn = pg.acquire().await?;
         task_runs::attach(&mut conn, &mut items).await?;
         system_tasks::attach(&mut conn, &mut items, &rows).await?;
+        task_publications::attach(&mut conn, &mut items, &rows).await?;
         for machine in &mut items {
             machine["alerts"] = V::Array(alerts::current(a, machine));
         }
@@ -1035,6 +1049,11 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
         check(has_machine_access, 403, "仅机器操作员可以处理告警")?;
         return incidents::action(pg, h, incident, wallet, &r.body).await;
+    }
+    if let ["machines", _, "task-publications", template] = p {
+        check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
+        check(has_machine_access, 403, "仅机器操作员可以发布任务")?;
+        return task_publications::publish(a, h, template, wallet, &r.body).await;
     }
     if let ["machines", _, "system-tasks", task] = p {
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;

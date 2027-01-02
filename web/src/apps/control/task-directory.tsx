@@ -1,3 +1,4 @@
+import { PublicationStatus } from './task-publisher'
 import { ChevronRight } from 'lucide-react'
 import { Input } from '../../components/ui/input'
 import { Select } from '../../components/ui/select'
@@ -9,6 +10,7 @@ import type { DirectoryTarget } from './service-directory'
 import { diagnosis, duration, nextSlot, reportTime, taskStatus, time } from './task-labels'
 
 function source(item: Workload) {
+  if (item.task_revision) return 'Hub 托管 · v' + item.task_revision
   if (item.cron_observation) return '系统 cron · 只读'
   return item.capabilities.length ? 'Hub 托管' : 'Hub 托管 · 只读'
 }
@@ -24,8 +26,8 @@ function runInfo(report: TaskReport) {
   return parts.join(' · ')
 }
 
-export function TaskDirectory({ machines, stale, search, onSearch, filter, onFilter, select }: {
-  machines: Machine[]; stale: boolean; search: string; onSearch: (text: string) => void
+export function TaskDirectory({ wallet, machines, stale, search, onSearch, filter, onFilter, select }: {
+  wallet: string | null; machines: Machine[]; stale: boolean; search: string; onSearch: (text: string) => void
   filter: string; onFilter: (value: string) => void; select: (target: DirectoryTarget) => void
 }) {
   const term = search.trim().toLowerCase()
@@ -63,8 +65,9 @@ export function TaskDirectory({ machines, stale, search, onSearch, filter, onFil
           onChange={(event) => onSearch(event.target.value)} />
       </div>
     </div>
+    <PublicationStatus key={wallet} wallet={wallet} machines={machines} stale={stale} />
     {!rows.length && <div className="empty-state">{stale ? '任务状态未知，请刷新机器。' : filter || term
-      ? '没有匹配的任务，请调整筛选或搜索条件。' : '当前范围内没有任务。请在 Hub 配置运维清单或系统 cron 观测规则。'}</div>}
+      ? '没有匹配的任务，请调整筛选或搜索条件。' : '当前范围内暂无已同步的任务。'}</div>}
     {!!rows.length && <div className="service-columns" aria-hidden>
       <span>任务 / 机器</span><span>来源 / 计划</span><span>最近结果 / 耗时</span>
       <span>执行或报告时间</span><span>预计下次 · 本地</span><span />

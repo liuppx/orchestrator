@@ -1,8 +1,8 @@
 //! Backend transport, heartbeat, inventory and synchronization loop.
 use super::*;
 
-#[derive(Clone, Copy)]
 pub(super) struct ServerFeatures {
+    definitions: Option<Vec<V>>,
     cron: CronSupport,
     discovery_issues: bool,
     interval_anchor: bool,
@@ -91,6 +91,8 @@ impl Client {
         };
         Ok(ServerFeatures {
             cron,
+            definitions: (reply["supports_task_templates"] == true)
+                .then(|| list(&reply["task_definitions"]).to_vec()),
             system_tasks: reply["supports_system_tasks"] == true,
             rotation_due: reply["credential_rotation_due"] == true,
             discovery_issues: reply["supports_discovery_issues"] == true,
@@ -125,7 +127,7 @@ impl Client {
         }
         Ok(items)
     }
-    async fn inventory(&mut self, db: &mut Conn, features: ServerFeatures) -> A<()> {
+    async fn inventory(&mut self, db: &mut Conn, features: &ServerFeatures) -> A<()> {
         let rev = meta(db, "inventory_revision").await?.parse::<i32>()? + 1;
         let mut items = self.items()?;
         if let Some(ops) = &self.ops {
@@ -161,6 +163,11 @@ impl Client {
             }
         }
         let mut body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":items});
+        if features.definitions.is_some()
+            && let Some(ops) = &self.ops
+        {
+            body["task_templates"] = V::Array(ops.advertised());
+        }
         if features.system_tasks
             && let Some(scan) = self.task_scanner.snapshot().await
         {
@@ -198,6 +205,9 @@ impl Client {
             }
         }
         let features = self.heartbeat().await?;
+        if let Some(ops) = self.ops.as_mut() {
+            ops.reconcile(features.definitions.as_deref().unwrap_or_default())?;
+        }
         if retry && features.rotation_due {
             match self.prepare_rotation().await {
                 Ok(()) => self.rotation_retry = None,
@@ -208,13 +218,13 @@ impl Client {
             }
         }
         flush(self, db).await?;
-        self.inventory(db, features).await?;
+        self.inventory(db, &features).await?;
         let res = self.claim().await?;
         self.mark_ready();
         for c in list(&res["commands"]) {
             self.command(db, c).await?;
             flush(self, db).await?;
-            self.inventory(db, features).await?;
+            self.inventory(db, &features).await?;
         }
         self.schedules(db).await?;
         flush(self, db).await?;

@@ -25,6 +25,7 @@ export type Workload = {
   capabilities: MachineOperation[]
   schedule: InstanceSchedule | null
   next_run_at?: string | null
+  task_revision?: number
   latest_run?: MachineTaskRun
   cron_observation?: { report?: CronReport }
 }
@@ -114,7 +115,36 @@ export type MachineProfile = {
   private_ip?: string
 }
 
+export type TaskTemplate = {
+  id: string
+  name: string
+  timeout_seconds: number
+  fingerprint: string
+}
+
+type TaskSettings = Omit<TaskTemplate, 'id'> & { schedule: InstanceSchedule | null }
+
+export type TaskPublication = TaskSettings & {
+  template_id: string
+  revision: number
+  status: 'pending' | 'applied' | 'authorization_changed'
+}
+
+export function usePublishTask(wallet: string | null) {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: ({ hub, template, body }: { hub: string; template: string; body: TaskSettings & { expected_revision: number } }) =>
+      api<Omit<TaskPublication, 'status'>>('/api/v1/public/machines/' + encodeURIComponent(hub) + '/task-publications/' + encodeURIComponent(template),
+        { method: 'PUT', body: JSON.stringify(body) }),
+    retry: false,
+    onSettled: () => cache.invalidateQueries({ queryKey: ['machines', wallet] }),
+  })
+}
+
 export type Machine = {
+  can_publish_tasks?: boolean
+  task_templates?: TaskTemplate[]
+  task_publications?: TaskPublication[]
   profile?: MachineProfile
   profile_revision?: number
   can_edit_profile?: boolean

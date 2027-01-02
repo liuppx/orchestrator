@@ -158,7 +158,7 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
             let mut w = select(
                 i,
                 "instance_id workload_type display_name runtime_version deploy_version
-                port observed_state observed_at probe schedule cron_observation service_source service_unit management permitted_actions uptime_seconds",
+                port observed_state observed_at probe schedule task_revision cron_observation service_source service_unit management permitted_actions uptime_seconds",
             );
             if let Some(observation) = w.get_mut("cron_observation") {
                 let mut summary = json!({});
@@ -218,7 +218,7 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
     json!({
         "id": row["id"], "display_name": names::display(row), "can_rename":operator, "can_manage_alerts":operator, "can_manage_system_tasks":operator, "status": status, "last_seen_at": row["last_seen_at"],
         "profile": profiles::visible(row, operator), "profile_revision":row["profile_revision"],
-        "can_edit_profile":operator,
+        "can_edit_profile":operator, "can_publish_tasks":operator,
         "hostname": meta["hostname"], "operating_system": meta["operating_system"],
         "architecture": meta["architecture"], "hub_version": meta["hub_version"],
         "protocol_version": meta["protocol_version"],

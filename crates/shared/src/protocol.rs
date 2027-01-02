@@ -22,6 +22,7 @@ pub fn schema(name: &str, v: &V) -> Result<()> {
             "HubScheduledRunEventV1",
             "HubCommandIssueRequestV1",
             "HubInstanceScheduleV1",
+            "HubTaskDefinitionV1",
             "HubServiceLogsPayloadV1",
             "HubServiceDiagnosePayloadV1",
             "HubServiceLogsResultV1",
@@ -64,6 +65,32 @@ pub fn schedule(v: &V) -> Result<()> {
         "invalid schedule",
     )
 }
+/// The console and Hub both enforce these rules before accepting a publication.
+pub fn task_definition(value: &V) -> Result<()> {
+    schema("HubTaskDefinitionV1", value)?;
+    let name = text(&value["name"]);
+    check(
+        !name.trim().is_empty() && !name.contains(char::is_control),
+        422,
+        "任务名称无效",
+    )?;
+    let plan = &value["schedule"];
+    if !plan.is_null() {
+        schedule(plan)?;
+        check(
+            if plan["kind"] == "cron" {
+                plan["timezone"].is_string()
+                    && next_task_slot(plan, &V::Null, chrono::Utc::now()).is_some()
+            } else {
+                plan["seconds"].is_u64() && plan["timezone"].is_null()
+            },
+            422,
+            "请检查 Cron 表达式和时区，固定间隔无需时区",
+        )?;
+    }
+    Ok(())
+}
+
 /// Project the next nominal slot. Never use the time of a manual run as the
 /// interval anchor. This estimate does not advance the Hub's scheduler.
 pub fn next_task_slot(
@@ -206,7 +233,7 @@ pub fn target_revision(item: &V) -> String {
             item,
             "instance_id runtime_type workload_type display_name runtime_version
             deploy_version port observed_state probe capabilities schedule service_source service_unit
-            management permitted_actions service_fingerprint service_generation",
+            management permitted_actions service_fingerprint service_generation task_revision",
         )
         .to_string(),
     )

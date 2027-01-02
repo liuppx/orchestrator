@@ -59,3 +59,14 @@
 # 不填 schedule 时只允许手动触发。两种计划任选一种，默认暂停，启用前先停原有 cron。
 # schedule = { kind = "interval", seconds = 300 }
 # schedule = { kind = "cron", expr = "0 3 * * *", timezone = "Asia/Shanghai" }
+#
+# 如需在控制台编辑和发布计划，使用下方授权模板。每个模板只允许一项任务。
+# ID 与本机其他任务和服务不同，脚本文件不得与 [[tasks]] 或其他模板共用。
+# 仅接受非交互式 Bash，工作目录为脚本所在目录，脚本不读取标准输入，不依赖 $0。
+# 文件非空，最多 1 MiB，文件和父目录均不允许组或其他人写入。
+# [[task_templates]]
+# id = "daily-audit"
+# name = "每日只读巡检"
+# script = "/opt/operations/daily-audit.sh"
+# timeout_seconds = 120  # 控制台允许设置的最长执行时间，1 到 900 秒，默认 300 秒
+# 修改模板或脚本后，用 --check 核对新指纹，再重启 Hub。控制台重新发布后仍需单独启用计划。

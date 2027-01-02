@@ -428,6 +428,16 @@
                     },
                     "supports_system_tasks": {
                       "type": "boolean"
+                    },
+                    "supports_task_templates": {
+                      "type": "boolean"
+                    },
+                    "task_definitions": {
+                      "type": "array",
+                      "maxItems": 128,
+                      "items": {
+                        "$ref": "#/components/schemas/HubTaskDefinitionV1"
+                      }
                     }
                   },
                   "title": "Response Internal Hub Heartbeat Api V1 Internal Hubs  Hub Id  Heartbeat Post"
@@ -4995,6 +5005,64 @@
           }
         ]
       }
+    },
+    "/api/v1/public/machines/{hub_id}/task-publications/{template_id}": {
+      "put": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Publish a paused task for a locally approved script",
+        "operationId": "public_machine_task_publish",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineTaskPublishRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Revision saved for the next Hub heartbeat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubTaskDefinitionV1"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -7579,6 +7647,13 @@
           },
           "system_task_scan": {
             "$ref": "#/components/schemas/HubSystemTaskScanV1"
+          },
+          "task_templates": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "$ref": "#/components/schemas/HubTaskTemplateV1"
+            }
           }
         },
         "additionalProperties": false,
@@ -8538,6 +8613,11 @@
           "service_generation": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "task_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
           }
         },
         "additionalProperties": false,
@@ -9369,6 +9449,22 @@
                 }
               }
             }
+          },
+          "can_publish_tasks": {
+            "type": "boolean"
+          },
+          "task_templates": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "$ref": "#/components/schemas/HubTaskTemplateV1"
+            }
+          },
+          "task_publications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineTaskPublication"
+            }
           }
         },
         "type": "object",
@@ -9705,6 +9801,11 @@
           "uptime_seconds": {
             "type": "integer",
             "minimum": 0
+          },
+          "task_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
           }
         },
         "type": "object",
@@ -11555,6 +11656,181 @@
           "expected_revision": {
             "type": "string",
             "pattern": "^([0-9a-f]{64}|[0-9a-f-]{36})$"
+          }
+        }
+      },
+      "HubTaskTemplateV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "timeout_seconds",
+          "fingerprint"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 900
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "HubTaskDefinitionV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "template_id",
+          "revision",
+          "fingerprint",
+          "name",
+          "timeout_seconds",
+          "schedule"
+        ],
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 900
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubInstanceScheduleV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MachineTaskPublication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "template_id",
+          "revision",
+          "fingerprint",
+          "name",
+          "timeout_seconds",
+          "schedule",
+          "status"
+        ],
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 900
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubInstanceScheduleV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "applied",
+              "authorization_changed"
+            ]
+          }
+        }
+      },
+      "MachineTaskPublishRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "fingerprint",
+          "name",
+          "timeout_seconds",
+          "schedule"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 900
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubInstanceScheduleV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }

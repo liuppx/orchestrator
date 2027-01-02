@@ -26,6 +26,8 @@ test -f backend/.env || cp backend/.env.template backend/.env
 
 每台受管服务器在源码模式使用 `backend/.env`，安装 Hub 包时使用包根 `.env` 和一个活动 Hub。仅采集主机信息时可不启用适配器。`HUB_OPERATIONS_FILE` 指定本机运维清单的绝对路径，`HUB_RUNTIME_ADAPTERS` 可用逗号组合 `openclaw`、`codex`、`claude-code`。清单与运行时共享同一 Hub、凭证和 SQLite。配置变更后重启该单元。中心 `HUB_RUNTIME_NODE_OFFLINE_AFTER_SECONDS` 控制心跳过期时间，`HUB_INVENTORY_MAX_AGE_SECONDS` 控制清单与逐项观测的有效秒数，默认均为 90。详见[机器运维接入手册](machine-operations.md)。
 
+在 `HUB_OPERATIONS_FILE` 内用 `[[task_templates]]` 授权可在线发布的任务脚本。模板指定本机唯一 ID、显示名、绝对路径和最长执行时间。省略时不开放在线创建。配置和校验方式见[在线发布 Hub 托管任务](machine-operations.md#在线发布-hub-托管任务)和[清单模板](../../hub/operations.toml.template)。
+
 Machine Hub 客户端日常使用 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL_FILE`、`HUB_CLIENT_STATE_DB` 和 OpenClaw 本地状态/目录配置，不依赖 `HUB_DATABASE_URL`。启用 DingTalk 实例创建时，在 Hub 配置 `HUB_COMMAND_ENCRYPTION_KEY`，并在 Backend 的 `HUB_COMMAND_ENCRYPTION_KEYS` JSON map 中为该 Hub ID 配置对应 Fernet key；每台机器必须使用独立 key，用于加密持久化命令中的 DingTalk 密钥。其他实例创建字段以类型化 JSON 传输。Hub 状态库必须持久化在本机，客户端启动会创建同路径的文件锁，同一服务器还会独立限制客户端进程数量。只有首次显式执行 `--migrate-openclaw-state` 时，才临时需要指向旧实例数据的 `HUB_DATABASE_URL`。`orchestrator-machine-hub --openclaw` 支持真实 OpenClaw 的创建、发现、检查、启动、停止、删除、模型更新、日志、诊断和 WhatsApp 配对；`--check --openclaw` 可在不联系 Backend、不创建本地状态文件的前提下验证本地配置。常驻 Hub 对 WhatsApp 配对进程的默认监控时限为 300 秒。网关单独常驻，任务超时与中断处理见[生产运维说明](./deployment.md)。该机制不保证清理主动脱离进程组的后代，也不判断外部服务端副作用。仓库附带 systemd user 和 macOS LaunchAgent 模板及 runner，覆盖基础安装和常驻运行；脚本托管的服务包支持[指定版本升级和进程回退](service-release.md)。系统单元升级、完整隔离和多机生产验收仍需单独验证。`--codex` 与 `--claude-code` 分别启用 Codex CLI 和 Claude Code Adapter，两者当前支持受限 CLI 任务而非常驻 Agent 服务。具体任务形态与策略限制见[核心概念](../architecture/核心概念.md)和[控制面技术设计](../architecture/control-plane-design.md)。`--simulate` 只用于协议联调。
 
 ### Hub 系统计划发现

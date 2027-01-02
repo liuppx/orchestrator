@@ -54,6 +54,8 @@ Hub 将已确认的服务指纹写入本机 SQLite 的 `hub_client_meta`，键�
 
 [迁移 0019](../../backend/sql/0019_system_tasks.sql) 新增 `machine_system_tasks`，按机器和系统计划 ID 保存只读监控关系、确认版本及摘要。`machine_hubs.inventory_json.system_task_scan` 保存最新扫描。纳管和解除纳管写入 `audit_events`，无需创建 Hub 命令。缺失告警因解除纳管结束时标记 `monitoring_ended`，不发送恢复通知。
 
+[迁移 0020](../../backend/sql/0020_machine_task_publications.sql) 新增 `machine_task_publications`，以 Hub ID、模板 ID、版本号为主键追加保存发布定义，最新版本为期望配置。发布操作锁定机器行，校验前一版本和本机授权，并在同一事务写入 `audit_events`。脚本、路径和启用标记留在受管机。Hub 用 `published.<模板 ID>` 关联历次运行记录，按版本隔离启动标记。
+
 [迁移 0016](../../backend/sql/0016_hub_credential_rotation.sql) 在 `machine_hub_credentials` 中增加待确认令牌摘要、确认期限和最后轮换时间。一次轮换只锁定并更新当前凭证行，保留原凭证 ID 和签发时间。候选令牌不能执行常规请求。确认和管理员撤销在同一行上串行执行，审计只记录动作、目标和期限。Hub 在凭证旁暂存私有候选文件，见[轮换恢复步骤](../operations/machine-operations.md#23-自动轮换机器凭证)。
 
 [迁移 0012](../../backend/sql/0012_machine_enrollment.sql) 增加 `machine_hub_enrollments`。每个 Hub ID 有一条当前接入记录，保存签发钱包、接入请求 ID、接入码摘要、过期时间和撤销或兑换时间。兑换或撤销后清空摘要。过期或撤销后再次签发会替换当前记录，历史操作留在 `audit_events`。兑换成功时关联新建的机器，授权查询使用该关联和签发钱包。删除机器时级联删除已绑定记录。
