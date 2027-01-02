@@ -94,7 +94,7 @@ export type MachineAlert = {
   id: string
   code: string
   severity: 'warning' | 'critical'
-  target_kind: 'machine' | 'service' | 'task' | 'discovery'
+  target_kind: 'machine' | 'service' | 'task' | 'discovery' | 'system_task'
   target_id: string
   target_name: string
   title: string
@@ -122,6 +122,9 @@ export type Machine = {
   display_name?: string
   can_rename?: boolean
   can_manage_alerts?: boolean
+  can_manage_system_tasks?: boolean
+  system_tasks?: SystemTask[]
+  task_discovery?: { sampled_at: string | null; fresh: boolean; sources: Array<{ source: SystemTask['source']; complete: boolean }> }
   status: string
   hostname: string | null
   operating_system: string | null
@@ -278,4 +281,30 @@ export function issueEnrollment(id: string) {
 
 export function revokeEnrollment(id: string) {
   return api<{ revoked: true }>(enrollments + '/' + encodeURIComponent(id) + ':revoke', { method: 'POST', body: '{}' })
+}
+
+export type SystemTask = {
+  id: string
+  name: string
+  source: 'cron' | 'user_cron' | 'systemd'
+  expression?: string
+  timezone?: string
+  last_at?: string
+  next_at?: string
+  revision: string
+  status: 'present' | 'missing' | 'unknown'
+  managed: boolean
+}
+
+export function useSystemTaskChange(wallet: string | null) {
+  const cache = useQueryClient()
+  return useMutation({
+    mutationFn: ({ hub, job }: { hub: string; job: SystemTask }) =>
+      api('/api/v1/public/machines/' + encodeURIComponent(hub) + '/system-tasks/' + encodeURIComponent(job.id), {
+        method: 'PUT',
+        body: JSON.stringify({ action: job.managed ? 'unmanage' : 'adopt', expected_revision: job.revision }),
+      }),
+    retry: false,
+    onSettled: () => cache.invalidateQueries({ queryKey: ['machines', wallet] }),
+  })
 }

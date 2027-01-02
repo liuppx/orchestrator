@@ -46,6 +46,9 @@ fn recovered(view: &V, alert: &V) -> bool {
         }
         _ if view["inventory_stale"] != false => false,
         "inventory_stale" => true,
+        "system_task_missing" => list(&view["system_tasks"])
+            .iter()
+            .any(|job| job["id"] == alert["target_id"] && job["status"] == "present"),
         "service_discovery_issue" => list(&view["workloads"]).iter().any(|w| {
             w["instance_id"] == format!("discovered.{}", text(&alert["target_id"]))
                 && w["stale"] == false
@@ -87,6 +90,7 @@ pub async fn evaluate_alerts(a: &App) -> anyhow::Result<()> {
         .map(|h| observations::machine(a, h, false, false))
         .collect();
     task_runs::attach(&mut tx, &mut views).await?;
+    system_tasks::attach(&mut tx, &mut views, &rows).await?;
     let open: Vec<V> = scalar(
         "SELECT to_jsonb(i) FROM machine_alert_incidents i WHERE resolved_at IS NULL FOR UPDATE",
     )
@@ -136,21 +140,29 @@ pub async fn evaluate_alerts(a: &App) -> anyhow::Result<()> {
         }
     }
     for ((hub, _), item) in existing {
-        let resolved = by_hub
-            .get(hub)
-            .is_some_and(|v| recovered(v, &item["alert"]));
+        let ended = item["alert"]["code"] == "system_task_missing"
+            && by_hub.get(hub).is_some_and(|view| {
+                !list(&view["system_tasks"])
+                    .iter()
+                    .any(|job| job["id"] == item["alert"]["target_id"] && job["managed"] == true)
+            });
+        let resolved = ended
+            || by_hub
+                .get(hub)
+                .is_some_and(|v| recovered(v, &item["alert"]));
         if resolved || item["unverified"] == false {
             let incident = text(&item["id"]);
             q(
-                "UPDATE machine_alert_incidents SET unverified=NOT $2, revision=revision+1,
+                "UPDATE machine_alert_incidents SET unverified=NOT $2, monitoring_ended=$3, revision=revision+1,
                 resolved_at=CASE WHEN $2 THEN now() END WHERE id=$1",
             )
             .bind(incident)
             .bind(resolved)
+            .bind(ended)
             .execute(&mut *tx)
             .await?;
             webhook::cancel(&mut tx, incident).await?;
-            if resolved {
+            if resolved && !ended {
                 webhook::recovery(a, &mut tx, item).await?;
             }
         }
@@ -187,7 +199,7 @@ pub(crate) async fn history(r: &Request, wallet: &str) -> Result<Response> {
             'opened_at',i.opened_at,'last_seen_at',i.last_seen_at,'occurrences',i.occurrences,
             'acknowledged_at',i.acknowledged_at,'silenced_until',i.silenced_until,
             'silenced',coalesce(i.silenced_until > now(),false),'revision',i.revision,
-            'unverified',i.unverified,'resolved_at',i.resolved_at,
+            'unverified',i.unverified,'resolved_at',i.resolved_at,'monitoring_ended',i.monitoring_ended,
             'delivery_status',d.status,'delivery_event',d.payload->>'event')
         FROM visible v JOIN machine_alert_incidents i ON i.id=v.id
         LEFT JOIN machine_alert_deliveries d ON d.incident_id=i.id

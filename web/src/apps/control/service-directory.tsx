@@ -15,7 +15,7 @@ export function DiscoveryWarning({ issue, stale }: { issue: DiscoveryIssue; stal
 
 const labels = { machines: '机器', alerts: '告警', services: '全部服务', tasks: '任务', releases: '发布', candidate: '待纳管', managed: '已纳管', issues: '发现异常' }
 export type DirectoryView = keyof typeof labels
-export type DirectoryTarget = { hub: string; instance?: string; name: string; alertId?: string }
+export type DirectoryTarget = { hub: string; instance?: string; name: string; alertId?: string; systemTask?: string }
 type ServiceView = Exclude<DirectoryView, 'machines' | 'alerts' | 'tasks' | 'releases'>
 
 function services(machine: Machine) {
@@ -31,7 +31,7 @@ export function ServiceViews({ machines, view, select, stale }: {
   const critical = machines.some((machine) => machine.alerts?.some((alert) => alert.severity === 'critical'))
   const totals = {
     releases: all.filter((item) => item.deploy_version).length,
-    tasks: machines.reduce((count, m) => count + m.workloads.filter((item) => item.workload_type === 'task').length, 0),
+    tasks: machines.reduce((count, m) => count + m.workloads.filter((item) => item.workload_type === 'task').length + (m.system_tasks?.length ?? 0), 0),
     machines: machines.length, services: all.length, candidate, managed: all.length - candidate,
     issues: machines.reduce((count, m) => count + (m.discovery_issues?.length ?? 0), 0),
     alerts: unknown ? null : machines.reduce((count, m) => count + m.alerts.length, 0),

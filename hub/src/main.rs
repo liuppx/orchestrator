@@ -41,6 +41,7 @@ mod resources;
 mod rotation;
 mod runtimes;
 mod singleton;
+mod system_tasks;
 
 use commands::{failed, run_result, success, uncertain};
 use journal::{flush, meta, record, run_event, set};
@@ -115,6 +116,7 @@ struct Client {
     ops: Option<operations::Operations>,
     discovery: Option<Arc<discovery::Discovery>>,
     adapters: Vec<V>,
+    task_scanner: system_tasks::Scanner,
     sampler: std::sync::Mutex<resources::Sampler>,
 }
 fn private(path: &Path) -> A<()> {
@@ -180,6 +182,11 @@ async fn main() -> A<()> {
         source.enabled().then(|| Arc::new(source))
     };
     let mut client = Client {
+        task_scanner: if args.simulate {
+            system_tasks::Scanner::default()
+        } else {
+            system_tasks::Scanner::load(&a)?
+        },
         discovery,
         a,
         base,
@@ -222,6 +229,11 @@ async fn main() -> A<()> {
             for item in discovery.cron_items() {
                 println!("{item}");
             }
+        }
+        if !args.check_release
+            && let Some(scan) = client.task_scanner.snapshot().await
+        {
+            println!("{scan}");
         }
         println!("Hub preflight passed: hub={hub} credential=readable adapters={adapters:?}");
         return Ok(());

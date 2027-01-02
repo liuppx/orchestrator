@@ -262,3 +262,17 @@
   .alert-directory .service-row > .service-open { grid-column: 3; }
   .incident-info { padding: 14px; }
 }
+
+.task-tabs { display: flex; gap: 6px; }
+.task-tabs [aria-pressed=true] { color: var(--healthy); border-color: #bad7c5; }
+.system-note { padding: 0 20px 14px; color: var(--muted); line-height: 1.6; }
+.system-tasks .service-row { cursor: default; }
+.system-tasks .service-row small { line-height: 1.55; }
+.system-tasks .service-row button { white-space: nowrap; }
+@media (min-width: 821px) {
+  .system-tasks :is(.service-columns, .service-row) { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) 82px 152px 98px; gap: 12px; }
+}
+@media (max-width: 820px) {
+  .system-tasks .service-row > :first-child { grid-column: 1 / -1; }
+  .system-tasks .service-row button { justify-self: end; }
+}

@@ -10,6 +10,7 @@ import { usePlatformSession } from '../../platform/auth/queries'
 import { scheduleLabel } from '../../platform/core/schedule'
 import { TaskHistory } from './task-history'
 import { ReleaseDirectory } from './release-directory'
+import { SystemTasks } from './system-tasks'
 import { TaskDirectory } from './task-directory'
 import { nextSlot } from './task-labels'
 import { MachineEnrollment } from './machine-enrollment'
@@ -278,6 +279,7 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
   const [expandedAlert, setExpandedAlert] = useState(linked)
   const [focus, setFocus] = useState<DirectoryTarget | null>(null)
   const [alertSearch, setAlertSearch] = useState('')
+  const [systemView, setSystemView] = useState(false)
   const [taskSearch, setTaskSearch] = useState('')
   const [taskFilter, setTaskFilter] = useState('')
   const [releaseSearch, setReleaseSearch] = useState('')
@@ -324,15 +326,25 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
           && !focusedMachine.alerts.some((alert) => alert.id === focus.alertId)
           && <div role="status" className="machine-notice">该项已移出当前告警列表，请核对最新观测。</div>}
         {focusedMachine
-          ? <MachineDetail key={JSON.stringify([focus.hub, focus.instance])}
+          ? focus.systemTask ? <SystemTasks machines={[focusedMachine]} focus={focus.systemTask} wallet={wallet} stale={query.isError} />
+            : <MachineDetail key={JSON.stringify([focus.hub, focus.instance])}
               machine={focusedMachine} wallet={wallet} stale={query.isError} focus={focus.instance ? focus : undefined} />
           : <div role="status" className="machine-warning">该机器已从授权列表移除，请返回列表。</div>}
       </> : view === 'alerts'
         ? <AlertDirectory wallet={wallet} linked={linked} filter={alertFilter} onFilter={setAlertFilter}
             expanded={expandedAlert} onExpand={setExpandedAlert} machines={scoped} stale={query.isError} search={alertSearch} onSearch={setAlertSearch} select={setFocus} />
         : view === 'tasks'
-          ? <TaskDirectory machines={scoped} stale={query.isError} search={taskSearch} onSearch={setTaskSearch}
-              filter={taskFilter} onFilter={setTaskFilter} select={setFocus} />
+          ? <>
+            <div className="task-tabs" role="group" aria-label="任务视图">
+              <Button size="sm" variant={systemView ? 'ghost' : 'outline'} aria-pressed={!systemView}
+                onClick={() => setSystemView(false)}>任务执行</Button>
+              <Button size="sm" variant={systemView ? 'outline' : 'ghost'} aria-pressed={systemView}
+                onClick={() => setSystemView(true)}>系统计划 · {scoped.reduce((n, m) => n + (m.system_tasks?.length ?? 0), 0)}</Button>
+            </div>
+            {systemView ? <SystemTasks machines={scoped} wallet={wallet} stale={query.isError} />
+              : <TaskDirectory machines={scoped} stale={query.isError} search={taskSearch} onSearch={setTaskSearch}
+              filter={taskFilter} onFilter={setTaskFilter} select={setFocus} />}
+          </>
           : view === 'releases'
             ? <ReleaseDirectory machines={scoped} stale={query.isError} search={releaseSearch} onSearch={setReleaseSearch} select={setFocus} />
             : <ServiceDirectory machines={scoped} stale={query.isError} view={view}

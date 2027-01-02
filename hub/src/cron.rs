@@ -58,7 +58,7 @@ pub(super) fn load(value: &str) -> A<Vec<Rule>> {
 }
 
 // Open before checking metadata. Bound every read, including concurrent appends.
-fn read(
+pub(super) fn read(
     path: &Path,
     limit: u64,
     tail: bool,

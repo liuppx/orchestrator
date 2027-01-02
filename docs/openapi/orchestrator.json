@@ -425,6 +425,9 @@
                     "credential_rotation_due": {
                       "type": "boolean",
                       "description": "The current credential can request a staged replacement."
+                    },
+                    "supports_system_tasks": {
+                      "type": "boolean"
                     }
                   },
                   "title": "Response Internal Hub Heartbeat Api V1 Internal Hubs  Hub Id  Heartbeat Post"
@@ -4920,6 +4923,78 @@
           }
         }
       }
+    },
+    "/api/v1/public/machines/{hub_id}/system-tasks/{task_id}": {
+      "put": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Start or stop monitoring a discovered schedule without changing the host scheduler",
+        "operationId": "public_system_task_change",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sys\\.[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemTaskChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Monitoring state updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "managed"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^sys\\.[0-9a-f]{64}$"
+                    },
+                    "managed": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -7501,6 +7576,9 @@
             "items": {
               "$ref": "#/components/schemas/HubDiscoveryIssueV1"
             }
+          },
+          "system_task_scan": {
+            "$ref": "#/components/schemas/HubSystemTaskScanV1"
           }
         },
         "additionalProperties": false,
@@ -9236,6 +9314,61 @@
             },
             "type": "array",
             "title": "Alerts"
+          },
+          "can_manage_system_tasks": {
+            "type": "boolean"
+          },
+          "system_tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineSystemTask"
+            }
+          },
+          "task_discovery": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sampled_at",
+              "fresh",
+              "sources"
+            ],
+            "properties": {
+              "sampled_at": {
+                "type": [
+                  "null",
+                  "string"
+                ],
+                "format": "date-time"
+              },
+              "fresh": {
+                "type": "boolean"
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "source",
+                    "complete"
+                  ],
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "cron",
+                        "user_cron",
+                        "systemd"
+                      ]
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "type": "object",
@@ -9293,7 +9426,8 @@
               "hub_task_failed",
               "scheduled_task_failed",
               "scheduled_task_attention",
-              "service_discovery_issue"
+              "service_discovery_issue",
+              "system_task_missing"
             ]
           },
           "severity": {
@@ -9309,7 +9443,8 @@
               "machine",
               "service",
               "task",
-              "discovery"
+              "discovery",
+              "system_task"
             ]
           },
           "target_id": {
@@ -11111,6 +11246,7 @@
           "silenced",
           "revision",
           "unverified",
+          "monitoring_ended",
           "resolved_at",
           "delivery_status",
           "delivery_event"
@@ -11158,6 +11294,10 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "monitoring_ended": {
+            "type": "boolean",
+            "description": "Monitoring was withdrawn. resolved_at is the closure time, not a successful recovery."
           },
           "unverified": {
             "type": "boolean"
@@ -11257,6 +11397,166 @@
             }
           }
         ]
+      },
+      "HubSystemTaskV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^sys\\.[0-9a-f]{64}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_@.:-]{1,128}$"
+          },
+          "expression": {
+            "type": "string",
+            "pattern": "^([0-9*,/ -]{1,128}|@(reboot|yearly|annually|monthly|weekly|daily|midnight|hourly))$"
+          },
+          "timezone": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.+/-]{1,64}$"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "next_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "HubSystemTaskScanV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sampled_at",
+          "sources"
+        ],
+        "properties": {
+          "sampled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sources": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "complete",
+                "items"
+              ],
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "cron",
+                    "user_cron",
+                    "systemd"
+                  ]
+                },
+                "complete": {
+                  "type": "boolean"
+                },
+                "items": {
+                  "type": "array",
+                  "maxItems": 128,
+                  "items": {
+                    "$ref": "#/components/schemas/HubSystemTaskV1"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "MachineSystemTask": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "source",
+          "managed",
+          "status",
+          "revision"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^sys\\.[0-9a-f]{64}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_@.:-]{1,128}$"
+          },
+          "expression": {
+            "type": "string",
+            "pattern": "^([0-9*,/ -]{1,128}|@(reboot|yearly|annually|monthly|weekly|daily|midnight|hourly))$"
+          },
+          "timezone": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.+/-]{1,64}$"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "next_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "cron",
+              "user_cron",
+              "systemd"
+            ]
+          },
+          "managed": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "present",
+              "missing",
+              "unknown"
+            ]
+          },
+          "revision": {
+            "type": "string"
+          }
+        }
+      },
+      "SystemTaskChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action",
+          "expected_revision"
+        ],
+        "properties": {
+          "action": {
+            "enum": [
+              "adopt",
+              "unmanage"
+            ]
+          },
+          "expected_revision": {
+            "type": "string",
+            "pattern": "^([0-9a-f]{64}|[0-9a-f-]{36})$"
+          }
+        }
       }
     },
     "securitySchemes": {

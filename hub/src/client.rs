@@ -6,6 +6,7 @@ pub(super) struct ServerFeatures {
     cron: CronSupport,
     discovery_issues: bool,
     interval_anchor: bool,
+    system_tasks: bool,
     rotation_due: bool,
 }
 
@@ -90,6 +91,7 @@ impl Client {
         };
         Ok(ServerFeatures {
             cron,
+            system_tasks: reply["supports_system_tasks"] == true,
             rotation_due: reply["credential_rotation_due"] == true,
             discovery_issues: reply["supports_discovery_issues"] == true,
             interval_anchor: reply["supports_interval_anchor"] == true,
@@ -123,7 +125,7 @@ impl Client {
         }
         Ok(items)
     }
-    async fn inventory(&self, db: &mut Conn, features: ServerFeatures) -> A<()> {
+    async fn inventory(&mut self, db: &mut Conn, features: ServerFeatures) -> A<()> {
         let rev = meta(db, "inventory_revision").await?.parse::<i32>()? + 1;
         let mut items = self.items()?;
         if let Some(ops) = &self.ops {
@@ -159,6 +161,11 @@ impl Client {
             }
         }
         let mut body = json!({"protocol_version":"1.0","revision":rev,"captured_at":Utc::now(),"instances":items});
+        if features.system_tasks
+            && let Some(scan) = self.task_scanner.snapshot().await
+        {
+            body["system_task_scan"] = scan;
+        }
         if features.discovery_issues && !issues.is_empty() {
             body["discovery_issues"] = V::Array(issues);
         }

@@ -2153,3 +2153,6 @@ async fn task_history_is_scoped_bounded_and_independent_of_machine_activity() {
 
 #[path = "postgres/alerts.rs"]
 mod alerts;
+
+#[path = "postgres/system_tasks.rs"]
+mod system_tasks;

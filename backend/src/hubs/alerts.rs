@@ -173,6 +173,22 @@ pub(super) fn current(a: &App, view: &V) -> Vec<V> {
             _ => {}
         }
     }
+    for job in list(&view["system_tasks"]) {
+        if job["managed"] == true && job["status"] == "missing" {
+            let target = Target {
+                kind: "system_task",
+                id: text(&job["id"]),
+                name: text(&job["name"]),
+            };
+            alerts.push(target.alert(
+                "system_task_missing",
+                "warning",
+                "已纳管计划缺失",
+                "完整扫描未发现该计划，请核对是否删除、修改或迁移。",
+                &view["task_discovery"]["sampled_at"],
+            ));
+        }
+    }
     for issue in list(&view["discovery_issues"]) {
         let id = text(&issue["service_id"]);
         let target = Target {

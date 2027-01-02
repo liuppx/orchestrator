@@ -13,6 +13,7 @@ export type Incident = {
   silenced_until: string | null
   silenced: boolean
   unverified: boolean
+  monitoring_ended: boolean
   resolved_at: string | null
   revision: number
   delivery_status: 'pending' | 'failed' | 'sent' | 'cancelled' | null

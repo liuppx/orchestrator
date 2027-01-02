@@ -7,6 +7,7 @@ pub(crate) mod names;
 mod observations;
 pub(crate) mod profiles;
 mod rotation;
+mod system_tasks;
 mod task_runs;
 pub(super) use enrollment::managed;
 use protocol::{OPS, target_revision, validate_command};
@@ -264,10 +265,13 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
                 "protocol_version":"1.0","server_time":now,
                 "heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,
                 "supports_cron_observation":true,"supports_cron_history":true,
-                "supports_discovery_issues":true,"supports_interval_anchor":true,"credential_rotation_due":rotation_due
+                "supports_discovery_issues":true,"supports_interval_anchor":true,"supports_system_tasks":true,"credential_rotation_due":rotation_due
             })
         }
         ["inventory"] => {
+            if let Some(scan) = b.get("system_task_scan") {
+                system_tasks::validate(scan)?;
+            }
             distinct(&b["instances"], "instance_id")?;
             distinct(&b["discovery_issues"], "service_id")?;
             for issue in list(&b["discovery_issues"]) {
@@ -1015,7 +1019,9 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                 )
             })
             .collect();
-        task_runs::attach(&mut *pg.acquire().await?, &mut items).await?;
+        let mut conn = pg.acquire().await?;
+        task_runs::attach(&mut conn, &mut items).await?;
+        system_tasks::attach(&mut conn, &mut items, &rows).await?;
         for machine in &mut items {
             machine["alerts"] = V::Array(alerts::current(a, machine));
         }
@@ -1029,6 +1035,11 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
         check(has_machine_access, 403, "仅机器操作员可以处理告警")?;
         return incidents::action(pg, h, incident, wallet, &r.body).await;
+    }
+    if let ["machines", _, "system-tasks", task] = p {
+        check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
+        check(has_machine_access, 403, "仅机器操作员可以纳管系统任务")?;
+        return system_tasks::change(a, h, task, wallet, &r.body).await;
     }
     if p[2] == "profile" {
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;

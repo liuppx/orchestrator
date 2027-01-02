@@ -1052,6 +1052,9 @@
         },
         "supports_discovery_issues": {
           "type": "boolean"
+        },
+        "supports_system_tasks": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1210,6 +1213,9 @@
           "items": {
             "$ref": "#/$defs/HubDiscoveryIssueV1"
           }
+        },
+        "system_task_scan": {
+          "$ref": "#/$defs/HubSystemTaskScanV1"
         }
       },
       "required": [
@@ -2725,6 +2731,87 @@
       ],
       "title": "HubServiceDiagnoseResultV1",
       "type": "object"
+    },
+    "HubSystemTaskV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^sys\\.[0-9a-f]{64}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_@.:-]{1,128}$"
+        },
+        "expression": {
+          "type": "string",
+          "pattern": "^([0-9*,/ -]{1,128}|@(reboot|yearly|annually|monthly|weekly|daily|midnight|hourly))$"
+        },
+        "timezone": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.+/-]{1,64}$"
+        },
+        "last_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "next_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "HubSystemTaskScanV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sampled_at",
+        "sources"
+      ],
+      "properties": {
+        "sampled_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "complete",
+              "items"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "cron",
+                  "user_cron",
+                  "systemd"
+                ]
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 128,
+                "items": {
+                  "$ref": "#/$defs/HubSystemTaskV1"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

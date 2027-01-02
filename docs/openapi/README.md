@@ -22,13 +22,20 @@
 - `GET /api/v1/public/machines/{hub_id}/task-runs?instance_id=...` 仅向具有机器查看权限的钱包返回当前清单中 Hub 托管任务的最近 30 次执行，按最新事件序号倒序。每个 `run_id` 保留最后一个事件，响应省略日志和原始命令。缺失或非法 ID 返回 422，未授权、未登记任务、服务或系统 cron 返回 404。系统 cron 历史继续请求同级 `cron-reports`。
 - 心跳响应声明 `supports_interval_anchor=true` 后，新 Hub 才在已启用的运维间隔任务中携带 `schedule_enabled_at`。该字段仅用于估算，不改变命令确认版本。先升级 Backend，确认已应用迁移 `0017_machine_task_runs` 和后续迁移，再升级 Web 和各 Hub。
 
+## 系统计划
+
+- 心跳响应 `supports_system_tasks=true` 表示 Backend 可接收清单的可选字段 `system_task_scan`。按来源上报 `complete` 和最多 128 条摘要。只接收计划元数据，重复 ID、未知字段或不合法的计划返回 422。
+- `GET /api/v1/public/machines` 包含 `task_discovery`、`system_tasks` 和 `can_manage_system_tasks`。计划的 `managed` 表示是否纳管，`status` 为 `present`、`missing` 或 `unknown`。所有时间采用 RFC 3339。
+- 机器操作员调用 `PUT /api/v1/public/machines/{hub_id}/system-tasks/{task_id}`，提交 `action` 和从该计划读取的 `expected_revision`。仅支持 `adopt` 和 `unmanage`。无机器访问权限返回 404，只读访问返回 403，清单失效、版本冲突或重复提交返回 409。接口只改变跟踪关系。
+- `system_task_missing` 告警按机器和计划定位。解除纳管后，已有缺失告警的 `monitoring_ended=true` 表示停止监控，`resolved_at` 表示记录结束时间。详见[系统计划发现和纳管](../operations/machine-operations.md#系统计划发现和纳管)。
+
 ## 机器当前告警
 
 `GET /api/v1/public/machines` 的每个 `MachineView` 带有 `alerts` 数组，字段定义见 `MachineAlert`。它按当前有效数据动态聚合机器离线、清单/资源过期、资源阈值、服务状态、任务报告和服务发现异常。资源阈值可通过 Backend 的 `HUB_MACHINE_ALERT_*_PERCENT` 配置。无告警时返回空数组。跨机器定位使用机器 ID 与告警 ID 的组合。`observed_at` 表示观测来源的时间，无法推断告警首次触发时间。详情见[机器当前告警](../operations/machine-operations.md#机器当前告警)。
 
 ## 告警记录与通知
 
-- `GET /api/v1/public/machine/alerts` 返回钱包可见的未恢复记录和每台机器最近 30 条恢复记录。可选 `incident_id` 可额外定位保留期内的单条授权记录。响应仅提供通知开关和最近投递状态，不返回接收地址、令牌或操作人钱包。
+- `GET /api/v1/public/machine/alerts` 返回钱包可见的未恢复记录和每台机器最近 30 条结束记录。可选 `incident_id` 可额外定位保留期内的单条授权记录。响应仅提供通知开关和最近投递状态，不返回接收地址、令牌或操作人钱包。
 - `POST /api/v1/public/machines/{hub_id}/alerts/{incident_id}/actions` 要求机器操作员权限。提交 `action` 和 `expected_revision`，动作可取 `acknowledge`、`silence` 或 `unsilence`。仅静默需要 `hours`，可取 1、4、24。已恢复、版本冲突或重复操作返回 409。无机器访问权限返回 404，仅具查看权限返回 403。
 - Webhook 以 JSON 发送 `opened`、`reminder`、`resolved` 事件。接收端应使用 `Idempotency-Key` 请求头或正文的同值 `event_id` 去重。重试可能重复送达。可选认证使用 `Authorization: Bearer`。时间使用 RFC 3339。下面是首次通知示例。
 

@@ -10,7 +10,7 @@ import type { Machine, MachineAlert } from '../../platform/agents/machines'
 import { reasonText } from './machine-labels'
 import type { DirectoryTarget } from './service-directory'
 
-const targetActions = { machine: '查看机器', service: '查看服务', task: '查看任务', discovery: '查看原因' }
+const targetActions = { system_task: '查看计划', machine: '查看机器', service: '查看服务', task: '查看任务', discovery: '查看原因' }
 const delivery = { pending: '等待投递', sent: '已送达', failed: '投递失败', cancelled: '已取消' }
 const events = { opened: '首次通知', reminder: '重复提醒', resolved: '恢复通知' }
 const date = new Intl.DateTimeFormat('zh-CN', {
@@ -23,6 +23,7 @@ function time(value?: string | null) {
 
 function state(item?: Incident) {
   if (!item) return '等待记录'
+  if (item.monitoring_ended) return '停止监控'
   if (item.resolved_at) return '已恢复'
   if (item.unverified) return '待核实'
   if (item.silenced) return '已静默'
@@ -39,7 +40,7 @@ function IncidentActions({ wallet, item, operator }: { wallet: string | null; it
       <span>最近发现 <strong>{time(item.last_seen_at)}</strong></span>
       <span>异常采样 <strong>{item.occurrences} 次</strong></span>
       {item.acknowledged_at && <span>已确认 <strong>{time(item.acknowledged_at)}</strong></span>}
-      {item.resolved_at ? <span>已恢复 <strong>{time(item.resolved_at)}</strong></span>
+      {item.resolved_at ? <span>{item.monitoring_ended ? '已停止监控' : '已恢复'} <strong>{time(item.resolved_at)}</strong></span>
         : item.silenced && <span>静默至 <strong>{time(item.silenced_until)}</strong></span>}
       {item.delivery_status && item.delivery_event && <span className={item.delivery_status === 'failed' ? 'machine-failure' : ''}>
         {events[item.delivery_event]} <strong>{delivery[item.delivery_status]}</strong>
@@ -116,7 +117,7 @@ export function AlertDirectory({ machines, stale, search, onSearch, select, filt
           <option value="acknowledged">已确认</option>
           <option value="silenced">已静默</option>
           <option value="unverified">待核实</option>
-          <option value="resolved">已恢复</option>
+          <option value="resolved">历史记录</option>
         </Select>
         <Input type="search" aria-label="搜索机器告警" placeholder="级别、机器、服务或任务" value={search}
           onChange={(event) => onSearch(event.target.value)} />
@@ -125,7 +126,7 @@ export function AlertDirectory({ machines, stale, search, onSearch, select, filt
     {history.isError ? <div role="alert" className="machine-warning">无法刷新告警记录，处理操作已暂停。</div>
       : history.isPending ? <div role="status" className="machine-notice">正在读取告警记录…</div>
         : filter === 'unverified' ? <div className="machine-notice">缺少有效观测，恢复情况待核实。此期间暂停通知。</div>
-          : filter === 'resolved' && <div className="machine-notice">每台机器显示近 90 天内最近 30 条恢复记录。</div>}
+          : filter === 'resolved' && <div className="machine-notice">每台机器显示近 90 天内最近 30 条已恢复或已停止监控的记录。</div>}
     {!rows.length && history.isSuccess && <div className="empty-state">{term ? '没有匹配的告警，请调整搜索条件。'
       : filter === 'linked' ? '此告警已过期或不在当前授权与筛选范围内。' : '当前范围内暂无符合条件的告警。'}</div>}
     {!!rows.length && <div className="service-columns" aria-hidden>
@@ -141,7 +142,7 @@ export function AlertDirectory({ machines, stale, search, onSearch, select, filt
           <span className={severe ? 'is-problem' : 'is-warning'}><TriangleAlert size={15} aria-hidden />{severe ? '严重' : '提醒'}</span>
           <span><strong>{alert.title}</strong><small>{detail}</small></span>
           <span>{machine.display_name ?? machine.id} <small>{instance ? name : machine.id}</small></span>
-          <span className="alert-time">{item?.resolved_at ? '恢复时间' : alert.code === 'machine_offline' ? '最后心跳' : kind === 'task' ? '最近报告' : '最近观测'}
+          <span className="alert-time">{item?.monitoring_ended ? '结束时间' : item?.resolved_at ? '恢复时间' : alert.code === 'machine_offline' ? '最后心跳' : kind === 'task' ? '最近报告' : '最近观测'}
             {' '}<time>{time(item?.resolved_at ?? alert.observed_at)}</time></span>
           <button className="incident-toggle" disabled={!item || history.isError} aria-expanded={open}
             aria-label={alert.title + ' · ' + machine.id + ' · ' + state(item)}
@@ -149,7 +150,7 @@ export function AlertDirectory({ machines, stale, search, onSearch, select, filt
             {state(item)}{item && <ChevronDown size={15} />}
           </button>
           <button className="service-open" onClick={() => select({ hub: machine.id, name: instance ? name : alert.title,
-            instance, alertId: item?.resolved_at ? undefined : alert.id })}>{targetActions[kind]}<ChevronRight size={15} /></button>
+            instance, systemTask: kind === 'system_task' ? id : undefined, alertId: item?.resolved_at ? undefined : alert.id })}>{targetActions[kind]}<ChevronRight size={15} /></button>
         </div>
         {open && history.isSuccess && <IncidentActions item={item} wallet={wallet} operator={!!machine.can_manage_alerts} />}
       </div>
