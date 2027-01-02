@@ -360,6 +360,37 @@ fn identifiers_and_operator_defaults() {
     assert!(a.operators("wallet").is_empty());
     assert!(protocol::model_allowed(&a, "unlisted").is_err())
 }
+
+#[test]
+fn machine_alert_thresholds_are_bounded_percentages() {
+    for key in [
+        "HUB_MACHINE_ALERT_CPU_PERCENT",
+        "HUB_MACHINE_ALERT_MEMORY_PERCENT",
+        "HUB_MACHINE_ALERT_DISK_PERCENT",
+    ] {
+        for value in ["1", "90", "100"] {
+            assert!(
+                App::new(
+                    HashMap::from([(key.to_owned(), value.to_owned())]),
+                    PathBuf::new()
+                )
+                .is_ok(),
+                "{key}={value}"
+            );
+        }
+        for value in ["0", "101", "-1", "90.5", "invalid"] {
+            assert!(
+                App::new(
+                    HashMap::from([(key.to_owned(), value.to_owned())]),
+                    PathBuf::new()
+                )
+                .is_err(),
+                "{key}={value}"
+            );
+        }
+    }
+}
+
 #[test]
 fn http_and_machine_contracts_are_consistent() {
     let protocol: V =

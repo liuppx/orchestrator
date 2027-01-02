@@ -1,6 +1,6 @@
 # 配置说明
 
-更新时间：2027-01-01
+更新时间：2027-01-02
 
 ## Orchestrator 服务
 
@@ -15,6 +15,8 @@ test -f backend/.env || cp backend/.env.template backend/.env
 首次接入可在中心配置 `HUB_ENROLLMENT_ADMINS` 钱包数组、高熵 `HUB_SESSION_SECRET` 和 Hub 可访问的 `HUB_PUBLIC_BASE_URL` HTTPS 源地址。默认关闭控制台接入。接入管理员默认仅管理自己添加的机器，显式设置的 `HUB_MACHINE_OPERATORS` 条目优先。`HUB_MACHINE_ADOPTERS` 可按机器指定服务纳管管理员，授权候选服务确认纳管和解除纳管，不授予机器接入或服务操作权限。签发与兑换见[接入手册](machine-operations.md)。
 
 中心的 `HUB_CREDENTIAL_AUTO_ROTATION` 将固定 Hub ID 映射到允许自动轮换的凭证 UUID，默认值为 `{}`。只给长期安装的 Hub 开启，勿填入令牌。完整步骤和故障恢复见[机器凭证自动轮换](machine-operations.md#23-自动轮换机器凭证)。
+
+中心可配置 `HUB_MACHINE_ALERT_CPU_PERCENT`、`HUB_MACHINE_ALERT_MEMORY_PERCENT`、`HUB_MACHINE_ALERT_DISK_PERCENT`，分别控制 CPU、内存、根分区的使用率提醒。各项默认值为 90，接受 1 到 100 的整数。修改后重启所有 Backend 副本。资源采样有效期固定为 90 秒，独立于清单时限。判断规则见[机器当前告警](machine-operations.md#机器当前告警)。
 
 中心可选配置 `HUB_MACHINE_INITIAL_NAMES='{"machine-01":"prod-router-01"}'`。键为原 Hub ID，值按[机器命名](machine-operations.md#机器命名)填写。Backend 启动时只为已登记且没有显示名的机器写入初始值。未登记的 ID、已占用的名称和已有名称的机器会跳过。配置内重复名称或格式错误会导致预检失败。初始化后可移除此项，后续在控制台重命名，重启和心跳均保留数据库中的修改。
 

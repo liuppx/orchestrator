@@ -2,7 +2,7 @@ import { ChevronRight, TriangleAlert } from 'lucide-react'
 
 import { Input } from '../../components/ui/input'
 import { profileTerms } from '../../platform/agents/machines'
-import type { DiscoveryIssue, Machine, Workload } from '../../platform/agents/machines'
+import type { DiscoveryIssue, Machine, MachineAlert, Workload } from '../../platform/agents/machines'
 import { connection, observed, permissions, sourceLabel } from './machine-labels'
 
 const reasons: Record<DiscoveryIssue['reason'], [string, string]> = {
@@ -28,36 +28,53 @@ export function DiscoveryWarning({ issue, stale }: { issue: DiscoveryIssue; stal
   </div>
 }
 
-const labels = { machines: '机器', services: '全部服务', candidate: '待纳管', managed: '已纳管', issues: '发现异常' }
+const labels = { machines: '机器', alerts: '告警', services: '全部服务', candidate: '待纳管', managed: '已纳管', issues: '发现异常' }
 export type DirectoryView = keyof typeof labels
-export type ServiceTarget = { hub: string; instance: string; name: string }
+export type DirectoryTarget = { hub: string; instance?: string; name: string; alertId?: string }
+type ServiceView = Exclude<DirectoryView, 'machines' | 'alerts'>
+
+const date = new Intl.DateTimeFormat('zh-CN', {
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+})
+
+function alertTime(alert: MachineAlert) {
+  if (!alert.observed_at) return '暂无有效时间'
+  const at = Date.parse(alert.observed_at)
+  if (!Number.isFinite(at)) return '暂无有效时间'
+  const label = alert.code === 'machine_offline' ? '最后心跳' : alert.target_kind === 'task' ? '最近报告' : '最近观测'
+  return <>{label} <time dateTime={alert.observed_at}>{date.format(at)}</time></>
+}
 
 function services(machine: Machine) {
   return machine.workloads.filter((item) => item.workload_type === 'service')
 }
 
-export function ServiceViews({ machines, view, select }: {
-  machines: Machine[]; view: DirectoryView; select: (view: DirectoryView) => void
+export function ServiceViews({ machines, view, select, stale }: {
+  machines: Machine[]; view: DirectoryView; stale: boolean; select: (view: DirectoryView) => void
 }) {
   const all = machines.flatMap(services)
   const candidate = all.filter((item) => item.management === 'candidate').length
+  const unknown = stale || machines.some((machine) => !machine.alerts)
+  const critical = machines.some((machine) => machine.alerts?.some((alert) => alert.severity === 'critical'))
   const totals = {
     machines: machines.length, services: all.length, candidate, managed: all.length - candidate,
     issues: machines.reduce((count, m) => count + (m.discovery_issues?.length ?? 0), 0),
+    alerts: unknown ? null : machines.reduce((count, m) => count + m.alerts.length, 0),
   }
   return <div className="service-views" role="group" aria-label="运维视图">
     {(Object.keys(labels) as DirectoryView[]).map((key) =>
       <button key={key} aria-pressed={key === view} onClick={() => select(key)}>
-        {labels[key]}<span className={key === 'issues' && totals[key] ? 'has-issues' : ''}>{totals[key]}</span>
+        {labels[key]}<span className={key === 'alerts' && critical && !unknown ? 'has-critical'
+          : (key === 'issues' || key === 'alerts') && totals[key] ? 'has-issues' : ''}>{totals[key] ?? '—'}</span>
       </button>)}
   </div>
 }
 
-type Row = ServiceTarget & { machine: Machine } & (
+type Row = { hub: string; name: string; machine: Machine; instance: string } & (
   { item: Workload; issue?: never } | { item?: never; issue: DiscoveryIssue }
 )
 
-function entries(machine: Machine, view: Exclude<DirectoryView, 'machines'>): Row[] {
+function entries(machine: Machine, view: ServiceView): Row[] {
   const hub = machine.id
   if (view === 'issues') {
     return (machine.discovery_issues ?? []).map((issue) => ({
@@ -70,8 +87,8 @@ function entries(machine: Machine, view: Exclude<DirectoryView, 'machines'>): Ro
 }
 
 export function ServiceDirectory({ machines, view, stale, search, onSearch, select }: {
-  machines: Machine[]; view: Exclude<DirectoryView, 'machines'>; stale: boolean
-  search: string; onSearch: (query: string) => void; select: (target: ServiceTarget) => void
+  machines: Machine[]; view: ServiceView; stale: boolean
+  search: string; onSearch: (query: string) => void; select: (target: DirectoryTarget) => void
 }) {
   const term = search.trim().toLowerCase()
   const rows = machines.flatMap((machine) => entries(machine, view))
@@ -113,6 +130,58 @@ export function ServiceDirectory({ machines, view, stale, search, onSearch, sele
           <span>本机排查</span>
         </>}
         <span className="service-open">{issue ? '查看原因' : review ? '核对纳管' : '查看详情'}<ChevronRight size={15} /></span>
+      </button>
+    })}
+  </section>
+}
+
+const targetActions = { machine: '查看机器', service: '查看服务', task: '查看任务', discovery: '查看原因' }
+
+function describeAlert(machine: Machine, alert: MachineAlert) {
+  const issue = alert.target_kind === 'discovery'
+    ? machine.discovery_issues?.find((item) => item.service_id === alert.target_id) : undefined
+  return issue ? reasonText(issue)[0] : alert.detail
+}
+
+export function AlertDirectory({ machines, stale, search, onSearch, select }: {
+  machines: Machine[]; stale: boolean; search: string
+  onSearch: (query: string) => void; select: (target: DirectoryTarget) => void
+}) {
+  if (stale || machines.some((machine) => !machine.alerts)) {
+    return <div role="status" className="machine-warning">当前告警状态未知，请刷新机器或检查后端版本。</div>
+  }
+  const term = search.trim().toLowerCase()
+  const rows = machines.flatMap((machine) => machine.alerts.map((alert) => ({
+    machine, alert, detail: describeAlert(machine, alert),
+  }))).filter(({ machine, alert, detail }) =>
+    [...profileTerms(machine), machine.id, machine.display_name, machine.hostname, alert.target_id, alert.target_name,
+      alert.code, alert.title, alert.detail, detail, alert.severity === 'critical' ? '严重' : '提醒']
+      .some((value) => value?.toLowerCase().includes(term)))
+    .sort((a, b) => Number(b.alert.severity === 'critical') - Number(a.alert.severity === 'critical')
+      || a.machine.id.localeCompare(b.machine.id) || a.alert.id.localeCompare(b.alert.id))
+  const critical = rows.filter(({ alert }) => alert.severity === 'critical').length
+  return <section className="surface-section service-directory alert-directory">
+    <div className="section-heading">
+      <h2>当前告警 <small>{new Set(rows.map(({ machine }) => machine.id)).size} 台机器 · {critical} 条严重 · {rows.length - critical} 条提醒</small></h2>
+      <Input type="search" aria-label="搜索机器告警" placeholder="级别、机器、服务或任务" value={search}
+        onChange={(event) => onSearch(event.target.value)} />
+    </div>
+    {!rows.length && <div className="empty-state">{term ? '没有匹配的告警，请调整搜索条件。'
+      : machines.length ? '当前范围内暂无告警。' : '没有符合筛选条件的机器。'}</div>}
+    {!!rows.length && <div className="service-columns" aria-hidden>
+      <span>级别</span><span>告警 / 说明</span><span>机器 / 对象</span><span>观测时间</span><span />
+    </div>}
+    {rows.map(({ machine, alert, detail }) => {
+      const { target_kind: kind, target_id: id, target_name: name } = alert
+      const instance = kind === 'machine' ? undefined : kind === 'discovery' ? 'discovered.' + id : id
+      const severe = alert.severity === 'critical'
+      return <button key={JSON.stringify([machine.id, alert.id])} className="service-row"
+        onClick={() => select({ hub: machine.id, name: instance ? name : alert.title, instance, alertId: alert.id })}>
+        <span className={severe ? 'is-problem' : 'is-warning'}><TriangleAlert size={15} aria-hidden />{severe ? '严重' : '提醒'}</span>
+        <span><strong>{alert.title}</strong><small>{detail}</small></span>
+        <span>{machine.display_name ?? machine.id} <small>{instance ? name : machine.id}</small></span>
+        <span className="alert-time">{alertTime(alert)}</span>
+        <span className="service-open">{targetActions[kind]}<ChevronRight size={15} /></span>
       </button>
     })}
   </section>

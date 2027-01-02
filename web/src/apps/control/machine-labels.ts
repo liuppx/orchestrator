@@ -25,11 +25,11 @@ export function permissions(item: Workload) {
 
 export function observed(item: Workload) {
   if (item.cron_observation) return item.schedule ? '已读取计划' : '计划待核实'
+  if (item.observed_state === 'error') return '启动或运行失败'
   if (item.service_unit) {
     switch (item.observed_state) {
       case 'running': return item.probe === 'http' ? 'HTTP 就绪' : '运行中'
       case 'stopped': return '已停止'
-      case 'error': return '启动或运行失败'
       case 'starting': return '启动中'
       case 'busy': return '状态切换中'
       case 'degraded': return '运行中 · 未就绪'

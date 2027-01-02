@@ -1,4 +1,5 @@
 use super::*;
+pub(crate) mod alerts;
 mod cron_reports;
 pub(super) mod enrollment;
 pub(crate) mod names;

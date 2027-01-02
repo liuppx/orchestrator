@@ -72,6 +72,20 @@ export type DiscoveryIssue = {
     | 'launcher_untrusted' | 'install_pending' | 'unit_unavailable'
 }
 
+export type MachineAlert = {
+  id: string
+  code: string
+  severity: 'warning' | 'critical'
+  target_kind: 'machine' | 'service' | 'task' | 'discovery'
+  target_id: string
+  target_name: string
+  title: string
+  detail: string
+  observed_at: string | null
+  value?: number
+  threshold?: number
+}
+
 export type MachineProfile = {
   environment?: string
   group?: string
@@ -105,6 +119,7 @@ export type Machine = {
   operations_enabled: boolean
   workloads: Workload[]
   discovery_issues?: DiscoveryIssue[]
+  alerts: MachineAlert[]
 }
 
 export type MachineEvent = {

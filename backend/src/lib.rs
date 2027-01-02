@@ -166,6 +166,7 @@ impl App {
                 "invalid HUB_CREDENTIAL_AUTO_ROTATION"
             );
         }
+        hubs::alerts::validate_thresholds(&vars)?;
         if let Some(value) = vars.get("HUB_MACHINE_ADOPTERS").filter(|s| !s.is_empty()) {
             let adopters: HashMap<String, Vec<String>> = serde_json::from_str(value)
                 .map_err(|_| anyhow::anyhow!("invalid HUB_MACHINE_ADOPTERS"))?;

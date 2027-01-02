@@ -16,6 +16,10 @@
 
 `GET /api/v1/public/machines` 包含 `profile`、`profile_revision` 和 `can_edit_profile`。仅机器操作员可以读取地址并调用 `PUT /api/v1/public/machines/{hub_id}/profile`。请求体包含当前 `expected_revision` 和完整 `profile`，省略的属性会被清除。响应包含机器 ID、保存的属性和新版本。重复保存相同内容不递增版本。仅纳管权限返回 403，未授权机器返回 404，版本冲突返回 409，格式错误或地址类别不符返回 422。属性不进入运行时目录、任务参数或 Hub 协议。
 
+## 机器当前告警
+
+`GET /api/v1/public/machines` 的每个 `MachineView` 带有 `alerts` 数组，字段定义见 `MachineAlert`。它按当前有效数据动态聚合机器离线、清单/资源过期、资源阈值、服务状态、任务报告和服务发现异常。资源阈值可通过 Backend 的 `HUB_MACHINE_ALERT_*_PERCENT` 配置。无告警时返回空数组。跨机器定位使用机器 ID 与告警 ID 的组合。`observed_at` 表示观测来源的时间，无法推断告警首次触发时间。详情见[机器当前告警](../operations/machine-operations.md#机器当前告警)。
+
 ## 机器凭证自动轮换
 
 `POST /api/v1/internal/hubs/{hub_id}/heartbeat` 响应中的 `credential_rotation_due=true` 表示该凭证可申请轮换。两步请求均使用空 JSON 对象，令牌通过 Bearer 传递。详见[操作和回退](../operations/machine-operations.md#23-自动轮换机器凭证)。

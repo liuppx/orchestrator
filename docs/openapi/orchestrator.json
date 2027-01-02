@@ -9032,6 +9032,13 @@
             "items": {
               "$ref": "#/components/schemas/HubDiscoveryIssueV1"
             }
+          },
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/MachineAlert"
+            },
+            "type": "array",
+            "title": "Alerts"
           }
         },
         "type": "object",
@@ -9051,9 +9058,99 @@
           "inventory_captured_at",
           "inventory_stale",
           "resources",
-          "resources_stale"
+          "resources_stale",
+          "alerts"
         ],
         "title": "MachineView"
+      },
+      "MachineAlert": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "由当前授权机器的最近有效观测计算。仅表示当前状态。",
+        "required": [
+          "id",
+          "code",
+          "severity",
+          "target_kind",
+          "target_id",
+          "target_name",
+          "title",
+          "detail",
+          "observed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "在同一台机器内按告警码和目标 ID 标识。跨机器使用时还需包含 Hub ID。"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "machine_offline",
+              "inventory_stale",
+              "resource_sample_stale",
+              "cpu_high",
+              "memory_high",
+              "disk_high",
+              "service_unhealthy",
+              "scheduled_task_failed",
+              "scheduled_task_attention",
+              "service_discovery_issue"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "warning",
+              "critical"
+            ]
+          },
+          "target_kind": {
+            "type": "string",
+            "enum": [
+              "machine",
+              "service",
+              "task",
+              "discovery"
+            ]
+          },
+          "target_id": {
+            "type": "string",
+            "description": "机器使用 Hub ID，服务与任务使用 instance_id，发现异常使用 service_id。"
+          },
+          "target_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "observed_at": {
+            "description": "最后心跳、采集、观测或任务报告的时间。未收到有效时间时为空。",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "title": "MachineAlert"
       },
       "MachineWorkload": {
         "properties": {

@@ -918,6 +918,7 @@ async fn machine_samples_health_freshness_and_command_fencing() {
     let machines = || lab.get("public/machines").header("cookie", &cookie);
     let data = request(machines(), 200).await;
     let machine = &data[0];
+    assert!(machine["alerts"].is_array());
     let item = &machine["workloads"][0];
     assert_eq!(machine["status"], "online");
     assert_eq!(machine["inventory_stale"], false);
@@ -983,6 +984,7 @@ async fn machine_samples_health_freshness_and_command_fencing() {
     let expired = request(machines(), 200).await;
     assert_eq!(expired[0]["inventory_stale"], true);
     assert_eq!(expired[0]["status"], "online");
+    assert!(has_alert(&expired[0], "inventory_stale", "ops"));
     request(command(revision), 409).await;
     let mut next = inventory.clone();
     next["revision"] = json!(2);
@@ -990,6 +992,7 @@ async fn machine_samples_health_freshness_and_command_fencing() {
     request(put(next), 200).await;
     let stale = request(machines(), 200).await;
     assert_eq!(stale[0]["inventory_stale"], false);
+    assert!(!has_alert(&stale[0], "inventory_stale", "ops"));
     assert_eq!(stale[0]["workloads"][0]["stale"], true);
     request(command(revision), 409).await;
     q("UPDATE machine_hubs SET last_seen_at=now()-interval '2 minutes'")
@@ -999,7 +1002,11 @@ async fn machine_samples_health_freshness_and_command_fencing() {
     let mut next = inventory;
     next["revision"] = json!(3);
     request(put(next), 200).await;
-    assert_eq!(request(machines(), 200).await[0]["status"], "offline");
+    let offline = request(machines(), 200).await;
+    assert_eq!(offline[0]["status"], "offline");
+    assert_eq!(offline[0]["alerts"].as_array().unwrap().len(), 1);
+    assert_eq!(offline[0]["alerts"][0]["code"], "machine_offline");
+    assert_eq!(offline[0]["alerts"][0]["target_name"], "ops");
     request(command(revision), 409).await;
     // Resume with the same SQLite sequence as the accepted inventory.
     let mut db = sqlx::SqliteConnection::connect_with(
@@ -1519,6 +1526,14 @@ async fn service_logs_are_accepted_only_for_machine_commands_and_bounded() {
     lab.cleanup().await;
 }
 
+fn has_alert(machine: &V, code: &str, target: &str) -> bool {
+    machine["alerts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|alert| alert["code"] == code && alert["target_id"] == target)
+}
+
 #[tokio::test]
 #[ignore = "isolated PostgreSQL"]
 async fn service_inventory_reports_blocked_rules_and_recovers_without_running_scripts() {
@@ -1545,6 +1560,7 @@ async fn service_inventory_reports_blocked_rules_and_recovers_without_running_sc
     lab.cycle("ops", &[]).await;
     let blocked = request(list(), 200).await;
     assert_eq!(blocked[0]["workloads"], json!([]));
+    assert!(has_alert(&blocked[0], "service_discovery_issue", "project"));
     assert_eq!(
         blocked[0]["discovery_issues"],
         json!([{"service_id":"project","reason":"scripts_untrusted"}])
@@ -1565,6 +1581,7 @@ async fn service_inventory_reports_blocked_rules_and_recovers_without_running_sc
     lab.cycle("ops", &[]).await;
     let view = request(list(), 200).await;
     assert_eq!(view[0]["discovery_issues"], json!([]));
+    assert!(!has_alert(&view[0], "service_discovery_issue", "project"));
     let candidate = &view[0]["workloads"][0];
     assert_eq!(candidate["management"], "candidate");
     request(command(candidate["target_revision"].clone()), 202).await;
@@ -1859,6 +1876,8 @@ async fn cron_observation_survives_missing_schedule_and_never_sends_report_conte
     assert!(!inventory.to_string().contains("private-detail"));
     assert!(!inventory.to_string().contains("maintenance.json"));
     let instance = item["instance_id"].as_str().unwrap();
+    assert!(has_alert(&data[0], "scheduled_task_attention", instance));
+    assert!(!data[0]["alerts"].to_string().contains("private-detail"));
     let history = |hub: &str| {
         lab.get(&format!(
             "public/machines/{hub}/cron-reports?instance_id={instance}"
@@ -1882,6 +1901,13 @@ async fn cron_observation_survives_missing_schedule_and_never_sends_report_conte
     let reports = request(history("ops"), 200).await;
     assert_eq!(reports.as_array().unwrap().len(), 1);
     assert_eq!(reports[0]["status"], "succeeded");
+
+    let recovered = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    assert!(!has_alert(
+        &recovered[0],
+        "scheduled_task_attention",
+        instance
+    ));
 
     let token = fs::read_to_string(root.join("ops")).unwrap();
     let mut snapshot = inventory;
@@ -1910,6 +1936,8 @@ async fn cron_observation_survives_missing_schedule_and_never_sends_report_conte
     assert_eq!(reports[0]["status"], "succeeded");
     assert_eq!(reports[1]["exit_code"], 31);
     assert_eq!(reports[29]["exit_code"], 3);
+    let failed = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
+    assert!(has_alert(&failed[0], "scheduled_task_failed", instance));
     let count: i64 = scalar("SELECT count(*) FROM machine_cron_reports WHERE hub_id='ops'")
         .fetch_one(&lab.pg)
         .await

@@ -147,9 +147,11 @@
 .service-views button[aria-pressed=true] { font-weight: 650; }
 .service-views span { padding: 1px 6px; border-radius: 4px; background: #e4ebe5; font-size: 12px; font-variant-numeric: tabular-nums; }
 .service-views .has-issues { background: #f4e9ca; color: #805310; }
+.service-views .has-critical { background: #fce8e6; color: var(--failure); }
 .service-return { gap: 10px; color: var(--muted); }
 .service-return strong { color: var(--ink); font-size: 15px; }
-.machine-list button .machine-issue-count, .service-row .is-pending { color: #805310; }
+.machine-list button .machine-issue-count, .machine-list button .machine-alert-count,
+.service-row .is-pending, .service-row .is-warning { color: #805310; }
 .discovery-warning { display: flex; align-items: start; gap: 9px; line-height: 1.6; }
 .discovery-warning svg { flex: none; margin-top: 2px; }
 .discovery-warning p { margin-top: 4px; }
@@ -166,6 +168,13 @@
 .service-row code { font-size: 12px; }
 .service-row small { display: block; margin-top: 3px; }
 .service-row .is-problem { color: var(--failure); }
+.alert-directory .service-row > span:first-child { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+.alert-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.alert-directory .service-row small { line-height: 1.55; }
+@media (min-width: 821px) {
+  .alert-time time { display: block; margin-top: 3px; }
+  .alert-directory :is(.service-columns, .service-row) { grid-template-columns: 60px 1.65fr 1fr 130px 80px; }
+}
 .service-open { display: flex; align-items: center; justify-content: flex-end; gap: 4px; color: var(--healthy); font-weight: 550; }
 @media (max-width: 820px) {
   .service-columns { display: none; }
@@ -173,10 +182,13 @@
   .service-open { grid-column: 1 / -1; }
   .service-views { gap: 3px 12px; }
   .service-directory input { max-width: none; }
+  .alert-directory .service-row { grid-template-columns: 60px minmax(0, 1fr); gap: 6px 10px; }
+  .alert-directory .service-row > span:nth-child(n+3) { grid-column: 2; }
+  .alert-directory .service-row > span:nth-child(3) small { display: inline; margin-left: 8px; }
 }
 @media (max-width: 520px) {
-  .service-views { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
-  .service-views button { flex-direction: column; gap: 4px; padding-block: 6px; font-size: 12px; }
+  .service-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+  .service-views button { justify-content: center; gap: 4px; padding-block: 6px; font-size: 12px; }
 }
 
 .machine-title .machine-name > button { height: 30px; padding: 0 8px; color: var(--healthy); font-size: 12px; }

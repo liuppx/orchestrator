@@ -93,8 +93,10 @@ pub(super) fn metrics(raw: &V) -> V {
     result
 }
 
+const RESOURCE_MAX_AGE_SECONDS: i64 = 90;
+
 pub(super) async fn sample(c: &mut PgConnection, hub: &str, raw: &V) -> Result<()> {
-    if !recent(&raw["sampled_at"], Utc::now(), 90) {
+    if !recent(&raw["sampled_at"], Utc::now(), RESOURCE_MAX_AGE_SECONDS) {
         return Ok(());
     }
     let values = metrics(raw);
@@ -206,7 +208,7 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
         .map(|issue| select(issue, "service_id reason"))
         .collect();
     let resources = metrics(&meta["resources"]);
-    json!({
+    let mut view = json!({
         "id": row["id"], "display_name": names::display(row), "can_rename":operator, "status": status, "last_seen_at": row["last_seen_at"],
         "profile": profiles::visible(row, operator), "profile_revision":row["profile_revision"],
         "can_edit_profile":operator,
@@ -215,13 +217,15 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
         "protocol_version": meta["protocol_version"],
         "cpu_count": meta["resources"]["cpu_count"].as_u64().filter(|n| (1..=1_000_000).contains(n)),
         "resources": resources,
-        "resources_stale": !connected || !recent(&resources["sampled_at"], now, 90),
+        "resources_stale": !connected || !recent(&resources["sampled_at"], now, RESOURCE_MAX_AGE_SECONDS),
         "inventory_revision": row["inventory_revision"],
         "inventory_captured_at": row["inventory_json"]["captured_at"],
         "inventory_stale": !connected || !fresh,
         "operations_enabled": adapter.is_some(), "workloads": workloads,
         "discovery_issues": issues
-    })
+    });
+    view["alerts"] = V::Array(alerts::current(a, &view));
+    view
 }
 
 #[cfg(test)]

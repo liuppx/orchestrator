@@ -11,8 +11,8 @@ import { scheduleLabel } from '../../platform/core/schedule'
 import { CronHistory } from './cron-history'
 import { MachineEnrollment } from './machine-enrollment'
 import { actionName, connection, observed, permissions, sourceLabel } from './machine-labels'
-import { DiscoveryWarning, ServiceDirectory, ServiceViews } from './service-directory'
-import type { DirectoryView, ServiceTarget } from './service-directory'
+import { AlertDirectory, DiscoveryWarning, ServiceDirectory, ServiceViews } from './service-directory'
+import type { DirectoryView, DirectoryTarget } from './service-directory'
 import { MachineFilters, ProfileSummary } from './machine-profile'
 import type { ProfileFilters } from './machine-profile'
 import { MachineRename } from './machine-rename'
@@ -81,7 +81,7 @@ function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
 }
 
 function MachineDetail({ machine, wallet, stale, focus, onRenamed, onProfileSaved }: {
-  machine: Machine; wallet: string | null; stale: boolean; focus?: ServiceTarget; onRenamed?: () => void
+  machine: Machine; wallet: string | null; stale: boolean; focus?: DirectoryTarget; onRenamed?: () => void
   onProfileSaved?: (profile: MachineProfile) => void
 }) {
   const { history, resources, dispatch } = useMachineOperations(wallet, machine.id)
@@ -89,7 +89,7 @@ function MachineDetail({ machine, wallet, stale, focus, onRenamed, onProfileSave
   const [readCommand, setReadCommand] = useState<{ id: string; operation: 'get_instance_logs' | 'diagnose_instance' } | null>(null)
   const command = useMachineCommand(wallet, machine.id, readCommand?.id, Boolean(readCommand))
   const workloads = focus
-    ? machine.workloads.filter((item) => item.workload_type === 'service' && item.instance_id === focus.instance)
+    ? machine.workloads.filter((item) => item.instance_id === focus.instance)
     : machine.workloads
   const issues = (machine.discovery_issues ?? []).filter((issue) => !focus || 'discovered.' + issue.service_id === focus.instance)
   const events = history.data ?? []
@@ -178,7 +178,7 @@ function MachineDetail({ machine, wallet, stale, focus, onRenamed, onProfileSave
         </div>}
         {issues.map((issue) => <DiscoveryWarning key={issue.service_id} issue={issue} stale={outdated} />)}
         {focus && !issues.length && !workloads.length && <div role="status" className="machine-warning">
-          当前清单中已找不到该服务。请返回列表重新核对机器和服务。
+          当前清单中已找不到该对象，请返回列表核对最新状态。
         </div>}
         {!focus && machine.status === 'online' && !machine.operations_enabled && <div className="empty-state">当前 Hub 仅上报主机或运行时信息。要管理服务和任务，可在本机启用服务发现或配置 HUB_OPERATIONS_FILE。</div>}
         {!focus && !outdated && machine.operations_enabled && !workloads.length && !issues.length && <div className="empty-state">已连接。未发现符合条件的服务或任务，请检查本机发现规则和运维清单。</div>}
@@ -202,7 +202,7 @@ function MachineDetail({ machine, wallet, stale, focus, onRenamed, onProfileSave
                 <div>
                   <div className="machine-name">
                     <strong>{item.display_name}</strong>
-                    <Badge variant={expired || item.cron_observation ? 'muted' : item.observed_state === 'running' ? 'success' : item.observed_state === 'degraded' ? 'danger' : 'muted'}>
+                    <Badge variant={expired || item.cron_observation ? 'muted' : item.observed_state === 'running' ? 'success' : ['error', 'degraded'].includes(item.observed_state) ? 'danger' : 'muted'}>
                       {expired ? '历史状态 · ' : ''}{observed(item)}
                     </Badge>
                   </div>
@@ -235,7 +235,7 @@ function MachineDetail({ machine, wallet, stale, focus, onRenamed, onProfileSave
         </div>
         {history.error ? <div className="inline-error" role="alert">无法获取执行记录，操作已暂停。请稍后重试。</div>
           : !visibleEvents.length && <div className="empty-state">{history.isLoading ? '正在读取…' : focus
-            ? '这台机器最近 30 条记录中没有该服务的操作。' : '尚无操作。手动操作和定时执行结果会显示在这里。'}</div>}
+            ? '这台机器最近 30 条记录中没有该对象的操作。' : '尚无操作。手动操作和定时执行结果会显示在这里。'}</div>}
         {visibleEvents.map((event) => {
           const item = machine.workloads.find((entry) => entry.instance_id === event.instance_id)
           return <div className="machine-event" key={event.id}>
@@ -267,7 +267,8 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
   const [selectedId, setSelectedId] = useState('')
   const [search, setSearch] = useState('')
   const [view, setView] = useState<DirectoryView>('machines')
-  const [focus, setFocus] = useState<ServiceTarget | null>(null)
+  const [focus, setFocus] = useState<DirectoryTarget | null>(null)
+  const [alertSearch, setAlertSearch] = useState('')
   const [serviceSearch, setServiceSearch] = useState('')
   const [filters, setFilters] = useState<ProfileFilters>({})
   const machines = query.data ?? []
@@ -284,7 +285,7 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
   return (
     <div className="control-page machines">
       <header className="page-heading">
-        <div><h1>机器运维</h1><p>查看机器资源，按服务核对版本、运行状态和管理权限。</p></div>
+        <div><h1>机器运维</h1><p>查看机器资源和告警，核对服务与任务的运行状态。</p></div>
         <div className="machine-actions">
           <MachineEnrollment wallet={wallet} machines={machines}
             select={(id) => { changeView('machines'); setFilters({}); setSelectedId(id); setSearch('') }} />
@@ -301,18 +302,23 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
           <span>接入管理员可以添加机器。已有机器请联系管理员授权当前钱包。</span>
         </div></div>}
       {!!machines.length && !focus && <MachineFilters machines={machines} value={filters} change={setFilters} />}
-      {!!machines.length && <ServiceViews machines={scoped} view={view} select={changeView} />}
+      {!!machines.length && <ServiceViews machines={scoped} stale={query.isError} view={view} select={changeView} />}
       {!!machines.length && view !== 'machines' && (focus ? <>
         <div className="service-return">
-          <Button variant="outline" size="sm" onClick={() => setFocus(null)}><ArrowLeft size={15} />返回列表</Button>
+          <Button variant="outline" size="sm" onClick={() => setFocus(null)}><ArrowLeft size={15} />{view === 'alerts' ? '返回告警' : '返回列表'}</Button>
           <strong>{focus.name}</strong><span>／</span>{focusedMachine?.display_name ?? focus.hub}
         </div>
+        {focus.alertId && focusedMachine?.alerts && !query.isError
+          && !focusedMachine.alerts.some((alert) => alert.id === focus.alertId)
+          && <div role="status" className="machine-notice">该项已移出当前告警列表，请核对最新观测。</div>}
         {focusedMachine
           ? <MachineDetail key={JSON.stringify([focus.hub, focus.instance])}
-              machine={focusedMachine} wallet={wallet} stale={query.isError} focus={focus} />
+              machine={focusedMachine} wallet={wallet} stale={query.isError} focus={focus.instance ? focus : undefined} />
           : <div role="status" className="machine-warning">该机器已从授权列表移除，请返回列表。</div>}
-      </> : <ServiceDirectory machines={scoped} stale={query.isError} view={view}
-        search={serviceSearch} onSearch={setServiceSearch} select={setFocus} />)}
+      </> : view === 'alerts'
+        ? <AlertDirectory machines={scoped} stale={query.isError} search={alertSearch} onSearch={setAlertSearch} select={setFocus} />
+        : <ServiceDirectory machines={scoped} stale={query.isError} view={view}
+            search={serviceSearch} onSearch={setServiceSearch} select={setFocus} />)}
       {!!machines.length && view === 'machines' && <div className="machine-layout">
         <aside className="surface-section machine-list" aria-label="机器列表">
           <div className="section-heading"><h2>机器</h2><span>{query.isError ? '状态未知' : scoped.filter((m) => m.status === 'online').length + ' / ' + scoped.length + ' 在线'}</span></div>
@@ -324,7 +330,8 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
               {m.workloads.some((item) => item.management === 'candidate') && <p className="machine-permissions">
                 {m.workloads.filter((item) => item.management === 'candidate').length} 个待纳管
               </p>}
-              {!!m.discovery_issues?.length && <p className="machine-issue-count">{m.discovery_issues.length} 个发现异常</p>}
+              {!query.isError && !!m.alerts?.length && <p className="machine-alert-count">{m.alerts.length} 条当前告警</p>}
+              {(query.isError || m.inventory_stale || !m.alerts) && !!m.discovery_issues?.length && <p className="machine-issue-count">{m.discovery_issues.length} 个发现异常{(query.isError || m.inventory_stale) && '（历史）'}</p>}
             </div>
             <ChevronRight className="h-4 w-4" />
           </button>)}

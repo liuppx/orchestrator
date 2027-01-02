@@ -21,7 +21,7 @@
 - OpenClaw 的计划任务“运行一次”仍是诊断探针，Agent 定时 CLI 任务目前由 Codex 和 Claude Code Adapter 承载。
 - Hub 已有脚本和 macOS LaunchAgent/systemd user 启动模板，但自动安装、滚动升级、回滚、版本兼容治理和完整远程多机验收仍未完成。
 - 产品有钱包级资源隔离和机器级 allowlist，没有组织角色、细粒度 RBAC、审批流和多人会签界面。
-- 尚未完成面向生产的告警、备份恢复演练、密钥轮换管理界面、日志安全采集和多租户容量治理。
+- 尚未完成告警历史和外部通知、备份恢复演练、密钥轮换管理界面、日志安全采集和多租户容量治理。
 - AgentRuntime 市场制品的服务端链路已有实现，但 Project 侧操作流程和真实 Node Registry 联调仍需验收。Compose 应用部署仍是单节点形态，静态 host port、多 Project 路由和租户公网入口尚未完成。
 
 上述能力在生产启用前应逐项经过对应环境验收。测试通过和接口存在不能替代预发布或生产环境验收证据。
@@ -32,7 +32,7 @@ Web 调用 Backend API，不直连 Hub。机器操作按登录钱包和机器授
 
 - `GET /api/v1/public/machine/enrollments` 查询接入权限和待接入记录。同路径 POST 为指定新机器 ID 签发一次性接入码。`POST /api/v1/public/machine/enrollments/{id}:revoke` 撤销本人签发的未用码。
 - Hub 通过 `POST /api/v1/internal/hubs/{hub_id}/enroll` 兑换独立机器凭证。只在首次安装过程中使用，具体流程见[机器接入手册](../operations/machine-operations.md)。
-- `GET /api/v1/public/machines` 返回最近心跳、资源采样、清单和服务观测状态。CPU、内存、根分区的缺失值表示未知。
+- `GET /api/v1/public/machines` 返回最近心跳、资源采样、清单、服务观测状态和[当前告警](../operations/machine-operations.md#机器当前告警)。CPU、内存、根分区的缺失值表示未知。
 - `GET /api/v1/public/machines/{hub_id}/resources` 返回最近一小时的分钟采样。执行历史见同级 `activity`。
 - `POST /api/v1/public/machines/{hub_id}/commands` 需带 `target_instance_id`、`target_revision`、`operation` 和 `request_id`。确认版本来自目标条目，独立于每次轮询增长的 `inventory_revision`。过期或冲突返回 409，调用方应刷新并重新确认。相同请求重发可取回原命令回执。
 
