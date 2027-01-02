@@ -35,7 +35,7 @@ pub(crate) async fn managed(a: &App, wallet: &str) -> Result<Vec<String>> {
 }
 
 // Only a configured, canonical origin can appear in an installation command.
-fn backend(a: &App) -> Option<String> {
+pub(super) fn backend(a: &App) -> Option<String> {
     let raw = a.get("HUB_PUBLIC_BASE_URL", "");
     let url = reqwest::Url::parse(raw).ok()?;
     let base = url.origin().ascii_serialization();

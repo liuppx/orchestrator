@@ -2150,3 +2150,6 @@ async fn task_history_is_scoped_bounded_and_independent_of_machine_activity() {
     assert!(!has_alert(&stale[0], "hub_task_failed", "daily"));
     lab.cleanup().await;
 }
+
+#[path = "postgres/alerts.rs"]
+mod alerts;

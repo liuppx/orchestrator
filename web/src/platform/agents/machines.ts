@@ -121,6 +121,7 @@ export type Machine = {
   id: string
   display_name?: string
   can_rename?: boolean
+  can_manage_alerts?: boolean
   status: string
   hostname: string | null
   operating_system: string | null

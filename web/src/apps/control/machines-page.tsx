@@ -14,7 +14,9 @@ import { TaskDirectory } from './task-directory'
 import { nextSlot } from './task-labels'
 import { MachineEnrollment } from './machine-enrollment'
 import { actionName, connection, observed, permissions, sourceLabel } from './machine-labels'
-import { AlertDirectory, DiscoveryWarning, ServiceDirectory, ServiceViews } from './service-directory'
+import { linkedIncident } from '../../platform/agents/alerts'
+import { AlertDirectory } from './alert-directory'
+import { DiscoveryWarning, ServiceDirectory, ServiceViews } from './service-directory'
 import type { DirectoryView, DirectoryTarget } from './service-directory'
 import { MachineFilters, ProfileSummary } from './machine-profile'
 import type { ProfileFilters } from './machine-profile'
@@ -270,7 +272,10 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
   const query = useMachines(wallet)
   const [selectedId, setSelectedId] = useState('')
   const [search, setSearch] = useState('')
-  const [view, setView] = useState<DirectoryView>('machines')
+  const [linked] = useState(linkedIncident)
+  const [view, setView] = useState<DirectoryView>(linked ? 'alerts' : 'machines')
+  const [alertFilter, setAlertFilter] = useState(linked ? 'linked' : 'current')
+  const [expandedAlert, setExpandedAlert] = useState(linked)
   const [focus, setFocus] = useState<DirectoryTarget | null>(null)
   const [alertSearch, setAlertSearch] = useState('')
   const [taskSearch, setTaskSearch] = useState('')
@@ -323,7 +328,8 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
               machine={focusedMachine} wallet={wallet} stale={query.isError} focus={focus.instance ? focus : undefined} />
           : <div role="status" className="machine-warning">该机器已从授权列表移除，请返回列表。</div>}
       </> : view === 'alerts'
-        ? <AlertDirectory machines={scoped} stale={query.isError} search={alertSearch} onSearch={setAlertSearch} select={setFocus} />
+        ? <AlertDirectory wallet={wallet} linked={linked} filter={alertFilter} onFilter={setAlertFilter}
+            expanded={expandedAlert} onExpand={setExpandedAlert} machines={scoped} stale={query.isError} search={alertSearch} onSearch={setAlertSearch} select={setFocus} />
         : view === 'tasks'
           ? <TaskDirectory machines={scoped} stale={query.isError} search={taskSearch} onSearch={setTaskSearch}
               filter={taskFilter} onFilter={setTaskFilter} select={setFocus} />

@@ -20,11 +20,38 @@
 
 - `GET /api/v1/public/machines` 的任务条目返回 `next_run_at`，表示当前时间之后的预计计划时刻。未启用、观测过期或缺少起点时为空。Hub 托管任务有执行事件时包含 `latest_run`，外部系统 cron 沿用 `cron_observation.report`。
 - `GET /api/v1/public/machines/{hub_id}/task-runs?instance_id=...` 仅向具有机器查看权限的钱包返回当前清单中 Hub 托管任务的最近 30 次执行，按最新事件序号倒序。每个 `run_id` 保留最后一个事件，响应省略日志和原始命令。缺失或非法 ID 返回 422，未授权、未登记任务、服务或系统 cron 返回 404。系统 cron 历史继续请求同级 `cron-reports`。
-- 心跳响应声明 `supports_interval_anchor=true` 后，新 Hub 才在已启用的运维间隔任务中携带 `schedule_enabled_at`。该字段仅用于估算，不改变命令确认版本。先升级 Backend，确认迁移 `0017_machine_task_runs`，再升级 Web 和各 Hub。
+- 心跳响应声明 `supports_interval_anchor=true` 后，新 Hub 才在已启用的运维间隔任务中携带 `schedule_enabled_at`。该字段仅用于估算，不改变命令确认版本。先升级 Backend，确认已应用迁移 `0017_machine_task_runs` 和后续迁移，再升级 Web 和各 Hub。
 
 ## 机器当前告警
 
 `GET /api/v1/public/machines` 的每个 `MachineView` 带有 `alerts` 数组，字段定义见 `MachineAlert`。它按当前有效数据动态聚合机器离线、清单/资源过期、资源阈值、服务状态、任务报告和服务发现异常。资源阈值可通过 Backend 的 `HUB_MACHINE_ALERT_*_PERCENT` 配置。无告警时返回空数组。跨机器定位使用机器 ID 与告警 ID 的组合。`observed_at` 表示观测来源的时间，无法推断告警首次触发时间。详情见[机器当前告警](../operations/machine-operations.md#机器当前告警)。
+
+## 告警记录与通知
+
+- `GET /api/v1/public/machine/alerts` 返回钱包可见的未恢复记录和每台机器最近 30 条恢复记录。可选 `incident_id` 可额外定位保留期内的单条授权记录。响应仅提供通知开关和最近投递状态，不返回接收地址、令牌或操作人钱包。
+- `POST /api/v1/public/machines/{hub_id}/alerts/{incident_id}/actions` 要求机器操作员权限。提交 `action` 和 `expected_revision`，动作可取 `acknowledge`、`silence` 或 `unsilence`。仅静默需要 `hours`，可取 1、4、24。已恢复、版本冲突或重复操作返回 409。无机器访问权限返回 404，仅具查看权限返回 403。
+- Webhook 以 JSON 发送 `opened`、`reminder`、`resolved` 事件。接收端应使用 `Idempotency-Key` 请求头或正文的同值 `event_id` 去重。重试可能重复送达。可选认证使用 `Authorization: Bearer`。时间使用 RFC 3339。下面是首次通知示例。
+
+```json
+{
+  "event_id": "8e0ad649-0489-43da-ae33-5d109edbbf7f",
+  "incident_id": "56f7433a-4670-488f-8501-52d87ff2127e",
+  "event": "opened",
+  "hub_id": "machine-01",
+  "opened_at": "2027-01-02T01:00:05Z",
+  "created_at": "2027-01-02T01:00:05Z",
+  "occurrences": 1,
+  "alert": {
+    "code": "hub_task_failed",
+    "severity": "warning",
+    "title": "Hub 任务执行失败",
+    "target_kind": "task",
+    "target_id": "daily",
+    "observed_at": "2027-01-02T01:00:00Z"
+  },
+  "console_url": "https://console.example.org/machines?incident=56f7433a-4670-488f-8501-52d87ff2127e"
+}
+```
 
 ## 机器凭证自动轮换
 

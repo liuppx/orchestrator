@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowUpRight, Blocks, Bot, CheckCircle2, Fingerprint, LoaderCircle, Server, ShieldCheck, Wallet } from 'lucide-react'
 
+import { linkedIncident } from '../../platform/agents/alerts'
 import { api, ApiError } from '../../platform/core/api'
 import { usePlatformSession } from '../../platform/auth/queries'
 import { shortWallet } from '../../platform/auth/format'
@@ -18,6 +19,12 @@ function errorMessage(error: unknown): string {
     return error.message
   }
   return '登录失败'
+}
+
+function afterLogin() {
+  const incident = linkedIncident()
+  return incident ? { to: '/machines' as const, search: { incident }, replace: true }
+    : { to: '/overview' as const, replace: true }
 }
 
 export function LoginPage() {
@@ -44,7 +51,7 @@ export function LoginPage() {
 
   useEffect(() => {
     if (session.isAuthenticated) {
-      void navigate({ to: '/overview', replace: true })
+      void navigate(afterLogin())
     }
   }, [navigate, session])
 
@@ -57,9 +64,9 @@ export function LoginPage() {
           window.clearInterval(timer)
           closePassportPopup()
           setPassportSession(null)
-          setStatusText('身份已确认，正在进入运行概览...')
+          setStatusText('身份已确认，正在进入控制台...')
           await refetch()
-          await navigate({ to: '/overview', replace: true })
+          await navigate(afterLogin())
         } else if (result.status === 'failed' || result.status === 'expired' || result.status === 'cancelled') {
           window.clearInterval(timer)
           closePassportPopup()
@@ -92,9 +99,9 @@ export function LoginPage() {
       const provider = await getProvider({ preferYeYing: true, timeoutMs: 3000 })
       if (!provider) throw new Error('未检测到夜莺钱包或兼容钱包扩展。')
       await loginWithWalletIdentity({ baseUrl: '/api/v1/public/auth', sessionPath: 'identity/login/session?avatar=0', provider, storeToken: false })
-      setStatusText('登录成功，正在进入运行概览...')
+      setStatusText('登录成功，正在进入控制台...')
       await refetch()
-      await navigate({ to: '/overview', replace: true })
+      await navigate(afterLogin())
     } catch (error) {
       setErrorText(errorMessage(error))
       setStatusText(null)
@@ -139,12 +146,12 @@ export function LoginPage() {
     try {
       const result = await api<{ status: string }>(`/api/v1/public/auth/passport/sessions/${encodeURIComponent(passportSession.session_id)}`, { method: 'DELETE' })
       if (result.status === 'completed') {
-        setStatusText('身份已确认，正在进入运行概览...')
+        setStatusText('身份已确认，正在进入控制台...')
         await api<PassportLoginStatus>(`/api/v1/public/auth/passport/sessions/${encodeURIComponent(passportSession.session_id)}`)
         closePassportPopup()
         setPassportSession(null)
         await refetch()
-        await navigate({ to: '/overview', replace: true })
+        await navigate(afterLogin())
         return false
       }
       if (!['cancelled', 'failed', 'expired'].includes(result.status)) {

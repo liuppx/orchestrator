@@ -2,6 +2,7 @@ use super::*;
 pub(crate) mod alerts;
 mod cron_reports;
 pub(super) mod enrollment;
+pub(crate) mod incidents;
 pub(crate) mod names;
 mod observations;
 pub(crate) mod profiles;
@@ -1014,7 +1015,7 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                 )
             })
             .collect();
-        task_runs::attach(pg, &mut items).await?;
+        task_runs::attach(&mut *pg.acquire().await?, &mut items).await?;
         for machine in &mut items {
             machine["alerts"] = V::Array(alerts::current(a, machine));
         }
@@ -1024,6 +1025,11 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
     let can_manage_adoption = enrollment::can_manage_service_adoption(a, wallet, h);
     let has_machine_access = operators.iter().any(|x| x == h);
     let is_adopter = adopters.iter().any(|x| x == h);
+    if let ["machines", _, "alerts", incident, "actions"] = p {
+        check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
+        check(has_machine_access, 403, "仅机器操作员可以处理告警")?;
+        return incidents::action(pg, h, incident, wallet, &r.body).await;
+    }
     if p[2] == "profile" {
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
         check(has_machine_access, 403, "仅机器操作员可以编辑机器属性")?;

@@ -37,6 +37,9 @@ async fn main() -> anyhow::Result<()> {
             }
             let socket =
                 tokio::net::TcpListener::bind(app.get("HUB_BIND_ADDR", "127.0.0.1:3900")).await?;
+            if app.database_configured() {
+                orchestrator::start_alert_monitor(app.clone());
+            }
             eprintln!("Orchestrator listening on {}", socket.local_addr()?);
             axum::serve(socket, router(app))
                 .with_graceful_shutdown(shutdown())

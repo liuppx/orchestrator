@@ -28,6 +28,16 @@ test -f backend/.env || cp backend/.env.template backend/.env
 
 Machine Hub 客户端日常使用 `HUB_ID`、`HUB_BACKEND_URL`、`HUB_CREDENTIAL_FILE`、`HUB_CLIENT_STATE_DB` 和 OpenClaw 本地状态/目录配置，不依赖 `HUB_DATABASE_URL`。启用 DingTalk 实例创建时，在 Hub 配置 `HUB_COMMAND_ENCRYPTION_KEY`，并在 Backend 的 `HUB_COMMAND_ENCRYPTION_KEYS` JSON map 中为该 Hub ID 配置对应 Fernet key；每台机器必须使用独立 key，用于加密持久化命令中的 DingTalk 密钥。其他实例创建字段以类型化 JSON 传输。Hub 状态库必须持久化在本机，客户端启动会创建同路径的文件锁，同一服务器还会独立限制客户端进程数量。只有首次显式执行 `--migrate-openclaw-state` 时，才临时需要指向旧实例数据的 `HUB_DATABASE_URL`。`orchestrator-machine-hub --openclaw` 支持真实 OpenClaw 的创建、发现、检查、启动、停止、删除、模型更新、日志、诊断和 WhatsApp 配对；`--check --openclaw` 可在不联系 Backend、不创建本地状态文件的前提下验证本地配置。常驻 Hub 对 WhatsApp 配对进程的默认监控时限为 300 秒。网关单独常驻，任务超时与中断处理见[生产运维说明](./deployment.md)。该机制不保证清理主动脱离进程组的后代，也不判断外部服务端副作用。仓库附带 systemd user 和 macOS LaunchAgent 模板及 runner，覆盖基础安装和常驻运行；脚本托管的服务包支持[指定版本升级和进程回退](service-release.md)。系统单元升级、完整隔离和多机生产验收仍需单独验证。`--codex` 与 `--claude-code` 分别启用 Codex CLI 和 Claude Code Adapter，两者当前支持受限 CLI 任务而非常驻 Agent 服务。具体任务形态与策略限制见[核心概念](../architecture/核心概念.md)和[控制面技术设计](../architecture/control-plane-design.md)。`--simulate` 只用于协议联调。
 
+### 告警通知
+
+| Backend 变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `HUB_MACHINE_ALERT_WEBHOOK_URL` | 空 | 所有机器共用的 JSON POST 接收地址。空值关闭外发。使用 HTTPS，本地回环允许 HTTP。地址禁止用户信息、片段和重定向 |
+| `HUB_MACHINE_ALERT_WEBHOOK_TOKEN` | 空 | 可选 Bearer 令牌，仅使用无空格的可打印 ASCII 字符。保存在受保护的服务环境文件中 |
+| `HUB_PUBLIC_BASE_URL` | 空 | 使用控制台公开访问的站点根地址生成通知链接。未配置有效地址时 `console_url` 为空 |
+
+所有副本应使用相同配置并一起重启。接收端会看到机器和目标标识、告警代码、级别、标题及可用的指标数据。启用后，现有待处理告警也可能发出通知。详见[处理流程](machine-operations.md#配置告警通知)和[接口说明](../openapi/README.md#告警记录与通知)。
+
 ## 数据库与登录
 
 - `HUB_DATABASE_URL` 使用 `postgresql://用户:密码@主机:5432/库名`。旧配置的 `postgresql+psycopg://` 前缀仍可读取。迁移、导入和运行服务都读取同一份 `backend/.env`，同名进程环境变量优先。

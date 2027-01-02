@@ -33,6 +33,7 @@ mod auth;
 mod catalog;
 pub mod db;
 mod http_response;
+pub use hubs::incidents::{deliver_alert, evaluate_alerts, start_alert_monitor};
 mod hubs;
 mod tasks;
 pub mod workers;
@@ -167,6 +168,7 @@ impl App {
             );
         }
         hubs::alerts::validate_thresholds(&vars)?;
+        hubs::incidents::validate(&vars)?;
         if let Some(value) = vars.get("HUB_MACHINE_ADOPTERS").filter(|s| !s.is_empty()) {
             let adopters: HashMap<String, Vec<String>> = serde_json::from_str(value)
                 .map_err(|_| anyhow::anyhow!("invalid HUB_MACHINE_ADOPTERS"))?;
@@ -415,6 +417,7 @@ async fn dispatch(
                     )
                     .await?
                 }
+                ["machine", "alerts"] => hubs::incidents::history(&req, wallet).await?,
                 ["machines", ..] => hubs::machines(&req, p, wallet).await?,
                 ["runtime", ..] | ["agent", "instances", ..] => {
                     catalog::handle(&req, p, wallet).await?

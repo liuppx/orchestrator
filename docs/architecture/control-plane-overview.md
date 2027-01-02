@@ -12,6 +12,7 @@
 - 每台机器可用一个 Hub 同时启用服务清单、计划任务和多种运行时。机器运维工作台展示主机资源及一小时趋势、清单编号、探测时间与陈旧状态，并执行授权的服务操作、固定发布脚本、健康检查及手动或计划任务。
 - Node Registry 的签名 `AgentRuntime` 制品可由生命周期 worker 验签后转成经过 schema 校验的 Hub 命令，安装到匹配 Runtime Adapter 的目标机器。现有 Compose 社区应用继续走受限的单节点部署链。
 - [任务中心](../operations/machine-operations.md#跨机器任务中心)按机器和任务展示系统 cron 报告与 Hub 实际执行，区分计划开关、预计下次时间和执行结果。[发布](../operations/machine-operations.md#6-发布和回退)按机器核对固定目标版本并进入单服务部署确认。
+- Backend 在后台巡检[告警](../operations/machine-operations.md#告警处理与恢复)，记录处理与恢复状态。可为所有机器配置共享 Webhook，通知链接经登录后按当前钱包授权定位。
 - PostgreSQL 保存控制面对象、任务状态、事件和审计元数据。Hub 本地状态与 Runtime 工作目录保存在各自的持久化路径。
 
 功能细节和安全约束以[生产机器控制面详细设计](生产机器控制面设计.md)、[机器运维接入手册](../operations/machine-operations.md)及其对应代码和测试为准。
@@ -22,7 +23,7 @@
 - OpenClaw 的计划任务“运行一次”仍是诊断探针，Agent 定时 CLI 任务目前由 Codex 和 Claude Code Adapter 承载。
 - Hub 已有脚本和 macOS LaunchAgent/systemd user 启动模板，但自动安装、滚动升级、回滚、版本兼容治理和完整远程多机验收仍未完成。
 - 产品有钱包级资源隔离和机器级 allowlist，没有组织角色、细粒度 RBAC、审批流和多人会签界面。
-- 尚未完成告警历史和外部通知、备份恢复演练、密钥轮换管理界面、日志安全采集和多租户容量治理。
+- 尚未完成多渠道通知路由、备份恢复演练、密钥轮换管理界面、日志安全采集和多租户容量治理。
 - AgentRuntime 市场制品的服务端链路已有实现，但 Project 侧操作流程和真实 Node Registry 联调仍需验收。Compose 应用部署仍是单节点形态，静态 host port、多 Project 路由和租户公网入口尚未完成。
 
 上述能力在生产启用前应逐项经过对应环境验收。测试通过和接口存在不能替代预发布或生产环境验收证据。

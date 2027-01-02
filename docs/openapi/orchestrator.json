@@ -4807,6 +4807,119 @@
           }
         ]
       }
+    },
+    "/api/v1/public/machine/alerts": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Visible unresolved incidents and up to 30 recent recoveries per Hub, plus an optional linked incident",
+        "operationId": "public_machine_alerts",
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineAlertHistory"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/public/machines/{hub_id}/alerts/{incident_id}/actions": {
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Operator action on an unresolved incident. Revision conflicts return 409.",
+        "operationId": "public_machine_alert_action",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "revision"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineAlertAction"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8984,6 +9097,9 @@
           "display_name": {
             "type": "string"
           },
+          "can_manage_alerts": {
+            "type": "boolean"
+          },
           "can_rename": {
             "type": "boolean"
           },
@@ -10979,6 +11095,168 @@
           "observed_at"
         ],
         "title": "MachineServiceDiagnosisResult"
+      },
+      "MachineAlertIncident": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "hub_id",
+          "alert",
+          "opened_at",
+          "last_seen_at",
+          "occurrences",
+          "acknowledged_at",
+          "silenced_until",
+          "silenced",
+          "revision",
+          "unverified",
+          "resolved_at",
+          "delivery_status",
+          "delivery_event"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "type": "string"
+          },
+          "alert": {
+            "$ref": "#/components/schemas/MachineAlert"
+          },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "occurrences": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "acknowledged_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "silenced_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "silenced": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "unverified": {
+            "type": "boolean"
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "delivery_status": {
+            "enum": [
+              "pending",
+              "sent",
+              "failed",
+              "cancelled",
+              null
+            ]
+          },
+          "delivery_event": {
+            "enum": [
+              "opened",
+              "reminder",
+              "resolved",
+              null
+            ]
+          }
+        }
+      },
+      "MachineAlertHistory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "webhook_enabled"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineAlertIncident"
+            }
+          },
+          "webhook_enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MachineAlertAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "expected_revision"
+            ],
+            "properties": {
+              "action": {
+                "enum": [
+                  "acknowledge",
+                  "unsilence"
+                ]
+              },
+              "expected_revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "expected_revision",
+              "hours"
+            ],
+            "properties": {
+              "action": {
+                "enum": [
+                  "silence"
+                ]
+              },
+              "expected_revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "hours": {
+                "enum": [
+                  1,
+                  4,
+                  24
+                ]
+              }
+            }
+          }
+        ]
       }
     },
     "securitySchemes": {

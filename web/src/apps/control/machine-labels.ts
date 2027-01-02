@@ -1,4 +1,4 @@
-import type { MachineEvent, Workload } from '../../platform/agents/machines'
+import type { DiscoveryIssue, MachineEvent, Workload } from '../../platform/agents/machines'
 
 const operationNames = {
   adopt_service: '纳管', unmanage_service: '解除纳管',
@@ -44,4 +44,19 @@ export function observed(item: Workload) {
   if (item.observed_state === 'running') return item.probe === 'http' ? 'HTTP 就绪' : '端口可达'
   if (item.observed_state === 'stopped') return '端口未通'
   return '未探测'
+}
+
+const reasons: Record<DiscoveryIssue['reason'], [string, string]> = {
+  link_unavailable: ['活动链接不可用', '检查发布根目录下的同名软链接及其目标是否存在。'],
+  invalid_release: ['版本目录不匹配', '检查链接是否指向同一根目录下该服务的标准版本目录。'],
+  release_untrusted: ['发布目录未通过检查', '核对发布根目录和版本目录的属主，确保用户组和其他用户没有写权限。'],
+  scripts_untrusted: ['脚本目录未通过检查', '检查 scripts 目录是否存在、属主是否正确，确保它不是软链接，且用户组和其他用户没有写权限。'],
+  launcher_untrusted: ['启动脚本未通过检查', '核对 starter.sh 的属主、写权限和可读性。文件必须是普通文件，且不超过 1 MiB。'],
+  install_pending: ['首次安装尚未完成', '请在机器上检查首次安装状态和配置，完成安装后等待重新发现。'],
+  unit_unavailable: ['无法确认 systemd 单元', '核对完整单元名、作用域和读取权限，确认单元已加载且配置生效。'],
+}
+
+export function reasonText(issue: DiscoveryIssue) {
+  return Object.hasOwn(reasons, issue.reason)
+    ? reasons[issue.reason] : ['发现异常', '请检查机器上的服务发现规则和 Hub 日志。']
 }

@@ -25,7 +25,7 @@ fn summary(event: &V) -> V {
 
 // One indexed lookup per visible task in a single database round trip. Do not
 // infer task results from the last 30 commands shared by the entire machine.
-pub(super) async fn attach(pg: &PgPool, machines: &mut [V]) -> Result<()> {
+pub(super) async fn attach(pg: &mut PgConnection, machines: &mut [V]) -> Result<()> {
     let mut hubs = Vec::new();
     let mut ids = Vec::new();
     let mut positions = Vec::new();

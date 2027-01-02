@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AppWindow, Boxes, CandlestickChart, Check, ChevronDown, Copy, LayoutDashboard, LogOut, MessageSquareMore, Server, UserRound } from 'lucide-react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 
+import { linkedIncident } from '../platform/agents/alerts'
 import { logout } from '../platform/auth/mutations'
 import { usePlatformSession } from '../platform/auth/queries'
 import { useRuntimeHubs } from '../platform/agents/queries'
@@ -44,6 +45,8 @@ function formatSessionExpiry(value: string | null) {
 
 export function AppShell({ children }: PropsWithChildren) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const incident = useRouterState({ select: (state) => state.location.pathname === '/machines'
+    ? linkedIncident(state.location.searchStr) : undefined })
   const navigate = useNavigate()
   const { session, isLoading } = usePlatformSession()
   const hubsQuery = useRuntimeHubs()
@@ -75,10 +78,10 @@ export function AppShell({ children }: PropsWithChildren) {
       : 'quiet'
 
   useEffect(() => {
-    if (!isLoading && !session.isAuthenticated) {
-      void navigate({ to: '/', replace: true })
+    if (pathname !== '/' && !isLoading && !session.isAuthenticated) {
+      void navigate({ to: '/', search: incident ? { incident } : {}, replace: true })
     }
-  }, [isLoading, navigate, session])
+  }, [incident, isLoading, navigate, pathname, session.isAuthenticated])
 
   useEffect(() => {
     if (!accountOpen) return
