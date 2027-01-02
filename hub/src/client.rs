@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct ServerFeatures {
     cron: CronSupport,
     discovery_issues: bool,
+    interval_anchor: bool,
     rotation_due: bool,
 }
 
@@ -91,6 +92,7 @@ impl Client {
             cron,
             rotation_due: reply["credential_rotation_due"] == true,
             discovery_issues: reply["supports_discovery_issues"] == true,
+            interval_anchor: reply["supports_interval_anchor"] == true,
         })
     }
     pub(super) fn operations(&self) -> A<&operations::Operations> {
@@ -126,6 +128,18 @@ impl Client {
         let mut items = self.items()?;
         if let Some(ops) = &self.ops {
             ops.probe(&mut items).await?;
+            if features.interval_anchor {
+                for item in &mut items {
+                    if item["runtime_type"] == protocol::OPS
+                        && item["workload_type"] == "task"
+                        && item["schedule"]["kind"] == "interval"
+                        && item["observed_state"] == "running"
+                        && let Some(since) = ops.enabled(text(&item["instance_id"]))
+                    {
+                        item["schedule_enabled_at"] = json!(since);
+                    }
+                }
+            }
         }
         let mut issues = Vec::new();
         if let Some(source) = &self.discovery {

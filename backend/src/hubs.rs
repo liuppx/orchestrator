@@ -6,6 +6,7 @@ pub(crate) mod names;
 mod observations;
 pub(crate) mod profiles;
 mod rotation;
+mod task_runs;
 pub(super) use enrollment::managed;
 use protocol::{OPS, target_revision, validate_command};
 use sqlx::PgConnection;
@@ -262,7 +263,7 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
                 "protocol_version":"1.0","server_time":now,
                 "heartbeat_interval_seconds":30,"command_poll_interval_seconds":5,
                 "supports_cron_observation":true,"supports_cron_history":true,
-                "supports_discovery_issues":true,"credential_rotation_due":rotation_due
+                "supports_discovery_issues":true,"supports_interval_anchor":true,"credential_rotation_due":rotation_due
             })
         }
         ["inventory"] => {
@@ -278,6 +279,18 @@ pub(super) async fn handle(r: &Request, h: &str, p: &[&str]) -> Result<Response>
             }
             for item in list(&b["instances"]) {
                 distinct(&item["capabilities"], "")?;
+                if let Some(anchor) = item.get("schedule_enabled_at") {
+                    check(
+                        item["runtime_type"] == OPS
+                            && item["workload_type"] == "task"
+                            && item["schedule"]["kind"] == "interval"
+                            && item["observed_state"] == "running"
+                            && item.get("cron_observation").is_none()
+                            && date(anchor).is_ok(),
+                        422,
+                        "invalid interval anchor",
+                    )?;
+                }
                 if item.get("cron_observation").is_some() {
                     check(
                         item["runtime_type"] == OPS
@@ -990,7 +1003,7 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                 .bind(ids)
                 .fetch_all(pg)
                 .await?;
-        let items = rows
+        let mut items: Vec<V> = rows
             .iter()
             .map(|row| {
                 observations::machine(
@@ -1001,6 +1014,10 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
                 )
             })
             .collect();
+        task_runs::attach(pg, &mut items).await?;
+        for machine in &mut items {
+            machine["alerts"] = V::Array(alerts::current(a, machine));
+        }
         return Ok(response(V::Array(items)));
     }
     let h = p[1];
@@ -1016,6 +1033,15 @@ pub(super) async fn machines(r: &Request, p: &[&str], wallet: &str) -> Result<Re
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
         check(has_machine_access, 403, "仅机器操作员可以重命名")?;
         return names::rename(pg, h, wallet, &r.body).await;
+    }
+    if p[2] == "task-runs" {
+        check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;
+        let instance = r
+            .query
+            .get("instance_id")
+            .map(String::as_str)
+            .unwrap_or_default();
+        return task_runs::history(pg, h, instance).await;
     }
     if p[2] == "cron-reports" {
         check(has_machine_access || is_adopter, 404, "机器不存在或未授权")?;

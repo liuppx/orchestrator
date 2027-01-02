@@ -39,7 +39,7 @@ export function observed(item: Workload) {
   if (item.observed_state === 'degraded') return item.probe === 'http' ? '未就绪' : '待检查'
   if (item.workload_type === 'task') {
     if (!item.schedule) return '手动'
-    return item.observed_state === 'running' ? '已启用' : '已暂停'
+    return item.observed_state === 'running' ? '已启用' : item.observed_state === 'stopped' ? '已暂停' : '状态未知'
   }
   if (item.observed_state === 'running') return item.probe === 'http' ? 'HTTP 就绪' : '端口可达'
   if (item.observed_state === 'stopped') return '端口未通'

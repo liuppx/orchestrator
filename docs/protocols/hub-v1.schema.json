@@ -1016,6 +1016,9 @@
     "HubHeartbeatResponseV1": {
       "additionalProperties": false,
       "properties": {
+        "supports_interval_anchor": {
+          "type": "boolean"
+        },
         "supports_cron_observation": {
           "type": "boolean"
         },
@@ -1973,6 +1976,11 @@
     "HubRuntimeInstanceV1": {
       "additionalProperties": false,
       "properties": {
+        "schedule_enabled_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Enable time for an active Hub interval task. Sent only after supports_interval_anchor."
+        },
         "cron_observation": {
           "type": "object",
           "additionalProperties": false,

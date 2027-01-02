@@ -186,9 +186,12 @@
   .alert-directory .service-row > span:nth-child(n+3) { grid-column: 2; }
   .alert-directory .service-row > span:nth-child(3) small { display: inline; margin-left: 8px; }
 }
-@media (max-width: 520px) {
-  .service-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+@media (max-width: 740px) {
+  .service-views { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
   .service-views button { justify-content: center; gap: 4px; padding-block: 6px; font-size: 12px; }
+}
+@media (max-width: 440px) {
+  .service-views button { flex-direction: column; }
 }
 
 .machine-title .machine-name > button { height: 30px; padding: 0 8px; color: var(--healthy); font-size: 12px; }
@@ -214,4 +217,27 @@
   .machine-filters > svg { display: none; }
   .machine-filters select { min-width: 0; max-width: none; font-size: 12px; padding-inline: 5px; width: 100%; }
   .machine-profile, .profile-editor { padding: 14px; }
+}
+
+.task-search { display: flex; gap: 8px; }
+.task-search select { width: 126px; flex: none; font-size: 13px; height: 36px; }
+.task-directory .is-success { color: var(--healthy); }
+.task-directory .service-row small { line-height: 1.55; }
+.task-directory .service-row .task-mobile-label { display: none; }
+.task-directory .service-row { font-variant-numeric: tabular-nums; }
+@media (min-width: 1101px) {
+  .task-directory :is(.service-columns, .service-row) { grid-template-columns: 1.15fr 1.15fr 1fr 126px 126px 76px; gap: 12px; }
+}
+@media (max-width: 1100px) {
+  .task-directory .service-columns { display: none; }
+  .task-directory .service-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .task-directory .service-row .task-mobile-label { display: block; }
+  .task-directory .service-open { grid-column: 3; }
+}
+@media (max-width: 640px) {
+  .task-directory .service-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-directory .service-row > span:nth-child(3), .task-directory .service-open { grid-column: 1 / -1; }
+  .task-search { width: 100%; }
+  .task-search select { width: 105px; padding-inline: 6px; }
+  .task-search input { min-width: 0; }
 }

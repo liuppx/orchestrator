@@ -145,6 +145,17 @@ pub(super) fn current(a: &App, view: &V) -> Vec<V> {
                 ));
             }
             "task" => {
+                let run = &item["latest_run"];
+                if run["status"] == "failed" {
+                    alerts.push(target.alert(
+                        "hub_task_failed",
+                        "warning",
+                        "Hub 任务执行失败",
+                        "请查看最近一次执行的触发方式、错误码和退出码。",
+                        &run["updated_at"],
+                    ));
+                    continue;
+                }
                 let report = &item["cron_observation"]["report"];
                 let (code, title) = match text(&report["status"]) {
                     "failed" => ("scheduled_task_failed", "定时任务失败"),
@@ -194,8 +205,8 @@ mod tests {
     }
 
     fn alerts(app: &App, row: &V) -> V {
-        let mut view = observations::machine(app, row, false, false);
-        let alerts = view["alerts"].take();
+        let view = observations::machine(app, row, false, false);
+        let alerts = V::Array(current(app, &view));
         let contract =
             jsonschema::validator_for(&API["components"]["schemas"]["MachineAlert"]).unwrap();
         for alert in list(&alerts) {

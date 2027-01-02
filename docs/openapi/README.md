@@ -16,6 +16,12 @@
 
 `GET /api/v1/public/machines` 包含 `profile`、`profile_revision` 和 `can_edit_profile`。仅机器操作员可以读取地址并调用 `PUT /api/v1/public/machines/{hub_id}/profile`。请求体包含当前 `expected_revision` 和完整 `profile`，省略的属性会被清除。响应包含机器 ID、保存的属性和新版本。重复保存相同内容不递增版本。仅纳管权限返回 403，未授权机器返回 404，版本冲突返回 409，格式错误或地址类别不符返回 422。属性不进入运行时目录、任务参数或 Hub 协议。
 
+## 机器任务与计划
+
+- `GET /api/v1/public/machines` 的任务条目返回 `next_run_at`，表示当前时间之后的预计计划时刻。未启用、观测过期或缺少起点时为空。Hub 托管任务有执行事件时包含 `latest_run`，外部系统 cron 沿用 `cron_observation.report`。
+- `GET /api/v1/public/machines/{hub_id}/task-runs?instance_id=...` 仅向具有机器查看权限的钱包返回当前清单中 Hub 托管任务的最近 30 次执行，按最新事件序号倒序。每个 `run_id` 保留最后一个事件，响应省略日志和原始命令。缺失或非法 ID 返回 422，未授权、未登记任务、服务或系统 cron 返回 404。系统 cron 历史继续请求同级 `cron-reports`。
+- 心跳响应声明 `supports_interval_anchor=true` 后，新 Hub 才在已启用的运维间隔任务中携带 `schedule_enabled_at`。该字段仅用于估算，不改变命令确认版本。先升级 Backend，确认迁移 `0017_machine_task_runs`，再升级 Web 和各 Hub。
+
 ## 机器当前告警
 
 `GET /api/v1/public/machines` 的每个 `MachineView` 带有 `alerts` 数组，字段定义见 `MachineAlert`。它按当前有效数据动态聚合机器离线、清单/资源过期、资源阈值、服务状态、任务报告和服务发现异常。资源阈值可通过 Backend 的 `HUB_MACHINE_ALERT_*_PERCENT` 配置。无告警时返回空数组。跨机器定位使用机器 ID 与告警 ID 的组合。`observed_at` 表示观测来源的时间，无法推断告警首次触发时间。详情见[机器当前告警](../operations/machine-operations.md#机器当前告警)。

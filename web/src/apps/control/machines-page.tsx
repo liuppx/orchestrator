@@ -8,7 +8,10 @@ import { profileMatches, profileTerms, isActive, useMachineCommand, useMachineOp
 import type { Machine, MachineProfile, MachineEvent, MachineOperation, Workload } from '../../platform/agents/machines'
 import { usePlatformSession } from '../../platform/auth/queries'
 import { scheduleLabel } from '../../platform/core/schedule'
-import { CronHistory } from './cron-history'
+import { TaskHistory } from './task-history'
+import { ReleaseDirectory } from './release-directory'
+import { TaskDirectory } from './task-directory'
+import { nextSlot } from './task-labels'
 import { MachineEnrollment } from './machine-enrollment'
 import { actionName, connection, observed, permissions, sourceLabel } from './machine-labels'
 import { AlertDirectory, DiscoveryWarning, ServiceDirectory, ServiceViews } from './service-directory'
@@ -67,7 +70,7 @@ function ConfirmAction({ machine, intent, cancel, confirm, disabled }: {
       </>}
       {operation === 'unmanage_service' && <p>将收回控制台的启停权限。服务继续运行，并回到待纳管列表。</p>}
       {item.runtime_version && <p>当前版本 {item.runtime_version}</p>}
-      {operation === 'deploy_instance' && <p>将从 <strong>{item.runtime_version ?? '未安装'}</strong> 部署到 <strong>{item.deploy_version}</strong> 并执行健康检查。发布可能中断服务，请先确认回退方案。</p>}
+      {operation === 'deploy_instance' && <p>将从 <strong>{item.runtime_version ?? '当前版本未知'}</strong> 部署到 <strong>{item.deploy_version}</strong> 并执行健康检查。发布可能中断服务，请先确认回退方案。</p>}
       {operation === 'run_instance_once' && <p>将立即执行一次本机脚本，已有计划保持不变。</p>}
       {item.schedule && operation === 'start_instance' && <p>{scheduleLabel(item.schedule)}。请先停用原有的定时触发器，避免重复执行。</p>}
       {item.workload_type === 'service' && ['stop_instance', 'restart_instance'].includes(operation) && <p>此操作会中断服务，请确认当前处于维护窗口。</p>}
@@ -207,7 +210,8 @@ function MachineDetail({ machine, wallet, stale, focus, onRenamed, onProfileSave
                     </Badge>
                   </div>
                   <p>{detail} · {kind !== 'task' && item.probe && item.probe !== 'none' ? '探测于 ' : '观测于 '}{time.format(new Date(item.observed_at))}</p>
-                  {item.cron_observation && <CronHistory wallet={wallet} hub={machine.id} item={item} />}
+                  {kind === 'task' && item.schedule && <p>预计下次（本地时间） · {nextSlot(item, expired)}</p>}
+                  {kind === 'task' && <TaskHistory wallet={wallet} hub={machine.id} item={item} />}
                   {item.management && <p className="machine-permissions">
                     {kind === 'candidate' ? '纳管后允许' : '本机授权'}　{permissions(item)}
                   </p>}
@@ -269,6 +273,9 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
   const [view, setView] = useState<DirectoryView>('machines')
   const [focus, setFocus] = useState<DirectoryTarget | null>(null)
   const [alertSearch, setAlertSearch] = useState('')
+  const [taskSearch, setTaskSearch] = useState('')
+  const [taskFilter, setTaskFilter] = useState('')
+  const [releaseSearch, setReleaseSearch] = useState('')
   const [serviceSearch, setServiceSearch] = useState('')
   const [filters, setFilters] = useState<ProfileFilters>({})
   const machines = query.data ?? []
@@ -305,7 +312,7 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
       {!!machines.length && <ServiceViews machines={scoped} stale={query.isError} view={view} select={changeView} />}
       {!!machines.length && view !== 'machines' && (focus ? <>
         <div className="service-return">
-          <Button variant="outline" size="sm" onClick={() => setFocus(null)}><ArrowLeft size={15} />{view === 'alerts' ? '返回告警' : '返回列表'}</Button>
+          <Button variant="outline" size="sm" onClick={() => setFocus(null)}><ArrowLeft size={15} />{view === 'alerts' ? '返回告警' : view === 'tasks' ? '返回任务' : view === 'releases' ? '返回发布' : '返回列表'}</Button>
           <strong>{focus.name}</strong><span>／</span>{focusedMachine?.display_name ?? focus.hub}
         </div>
         {focus.alertId && focusedMachine?.alerts && !query.isError
@@ -317,8 +324,13 @@ function MachineWorkspace({ wallet }: { wallet: string | null }) {
           : <div role="status" className="machine-warning">该机器已从授权列表移除，请返回列表。</div>}
       </> : view === 'alerts'
         ? <AlertDirectory machines={scoped} stale={query.isError} search={alertSearch} onSearch={setAlertSearch} select={setFocus} />
-        : <ServiceDirectory machines={scoped} stale={query.isError} view={view}
-            search={serviceSearch} onSearch={setServiceSearch} select={setFocus} />)}
+        : view === 'tasks'
+          ? <TaskDirectory machines={scoped} stale={query.isError} search={taskSearch} onSearch={setTaskSearch}
+              filter={taskFilter} onFilter={setTaskFilter} select={setFocus} />
+          : view === 'releases'
+            ? <ReleaseDirectory machines={scoped} stale={query.isError} search={releaseSearch} onSearch={setReleaseSearch} select={setFocus} />
+            : <ServiceDirectory machines={scoped} stale={query.isError} view={view}
+                search={serviceSearch} onSearch={setServiceSearch} select={setFocus} />)}
       {!!machines.length && view === 'machines' && <div className="machine-layout">
         <aside className="surface-section machine-list" aria-label="机器列表">
           <div className="section-heading"><h2>机器</h2><span>{query.isError ? '状态未知' : scoped.filter((m) => m.status === 'online').length + ' / ' + scoped.length + ' 在线'}</span></div>

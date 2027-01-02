@@ -64,6 +64,42 @@ pub fn schedule(v: &V) -> Result<()> {
         "invalid schedule",
     )
 }
+/// Project the next nominal slot. Never use the time of a manual run as the
+/// interval anchor. This estimate does not advance the Hub's scheduler.
+pub fn next_task_slot(
+    schedule: &V,
+    enabled_at: &V,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<chrono::DateTime<chrono::Utc>> {
+    match text(&schedule["kind"]) {
+        "cron" => {
+            let tz = schedule["timezone"]
+                .as_str()
+                .unwrap_or("UTC")
+                .parse::<chrono_tz::Tz>()
+                .ok()?;
+            text(&schedule["expr"])
+                .parse::<croner::Cron>()
+                .ok()?
+                .find_next_occurrence(&now.with_timezone(&tz), false)
+                .ok()
+                .map(|slot| slot.to_utc())
+        }
+        "interval" => {
+            let step = schedule["seconds"]
+                .as_i64()
+                .filter(|s| (60..=31536000).contains(s))?;
+            let since = crate::date(enabled_at).ok()?;
+            if since > now {
+                return None;
+            }
+            let slots = (now - since).num_seconds() / step + 1;
+            since.checked_add_signed(chrono::Duration::seconds(slots * step))
+        }
+        _ => None,
+    }
+}
+
 pub fn validate_create(rt: &str, p: &V) -> Result<()> {
     let cli = matches!(rt, "codex" | "claude-code");
     schema(
@@ -174,4 +210,31 @@ pub fn target_revision(item: &V) -> String {
         )
         .to_string(),
     )
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+
+    #[test]
+    fn estimates_respect_timezones_interval_phase_and_exact_boundaries() {
+        let now = "2027-01-02T01:00:00Z".parse().unwrap();
+        let cron = json!({"kind":"cron","expr":"0 9 * * *","timezone":"Asia/Shanghai"});
+        assert_eq!(
+            next_task_slot(&cron, &V::Null, now),
+            Some(now + chrono::Duration::days(1))
+        );
+        let interval = json!({"kind":"interval","seconds":300});
+        let anchor = json!(now - chrono::Duration::seconds(601));
+        assert_eq!(
+            next_task_slot(&interval, &anchor, now),
+            Some(now + chrono::Duration::seconds(299))
+        );
+        assert_eq!(next_task_slot(&interval, &V::Null, now), None);
+        assert_eq!(
+            next_task_slot(&interval, &json!(now + chrono::Duration::seconds(1)), now),
+            None
+        );
+        assert_eq!(next_task_slot(&V::Null, &V::Null, now), None);
+    }
 }

@@ -24,6 +24,8 @@ export type Workload = {
   observed_at: string
   capabilities: MachineOperation[]
   schedule: InstanceSchedule | null
+  next_run_at?: string | null
+  latest_run?: MachineTaskRun
   cron_observation?: { report?: CronReport }
 }
 
@@ -37,16 +39,32 @@ export type CronReport = {
   diagnosis?: 'upstream_fetch_failed' | 'nonzero_exit' | 'verification_blocked' | 'unresolved'
 }
 
-export function useCronReports(wallet: string | null, hub: string, instance: string, expanded: boolean) {
+export type MachineTaskRun = {
+  run_id: string
+  trigger: 'manual' | 'schedule'
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'
+  scheduled_for: string
+  updated_at: string
+  started_at?: string | null
+  finished_at?: string | null
+  exit_code?: number | null
+  duration_seconds?: number
+  error_code?: string | null
+}
+
+export type TaskReport = CronReport | MachineTaskRun
+
+export function useTaskReports(wallet: string | null, hub: string, item: Workload, expanded: boolean) {
+  const endpoint = item.cron_observation ? 'cron-reports' : 'task-runs'
+  const instance = item.instance_id
   return useQuery({
-    queryKey: ['machine-cron-reports', wallet, hub, instance],
-    queryFn: () => api<CronReport[]>('/api/v1/public/machines/' + encodeURIComponent(hub)
-      + '/cron-reports?instance_id=' + encodeURIComponent(instance)),
+    queryKey: ['machine-task-reports', wallet, hub, endpoint, instance],
+    queryFn: () => api<TaskReport[]>('/api/v1/public/machines/' + encodeURIComponent(hub)
+      + '/' + endpoint + '?instance_id=' + encodeURIComponent(instance)),
     enabled: Boolean(wallet && expanded),
-    refetchInterval: expanded ? 30_000 : false,
+    refetchInterval: expanded ? 6000 : false,
     retry: false,
   })
-
 }
 
 export type ResourcePoint = {

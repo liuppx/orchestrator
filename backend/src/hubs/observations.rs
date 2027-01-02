@@ -172,6 +172,13 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
             }
             w["target_revision"] = json!(revision(i));
             w["stale"] = json!(!connected || !fresh || !observed(a, i, now));
+            if i["workload_type"] == "task" {
+                w["next_run_at"] = json!(if w["stale"] == false && i["observed_state"] == "running" {
+                    protocol::next_task_slot(&i["schedule"], &i["schedule_enabled_at"], now)
+                } else {
+                    None
+                });
+            }
             w["capabilities"] = V::Array(
                 list(&i["capabilities"])
                     .iter()
@@ -208,7 +215,7 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
         .map(|issue| select(issue, "service_id reason"))
         .collect();
     let resources = metrics(&meta["resources"]);
-    let mut view = json!({
+    json!({
         "id": row["id"], "display_name": names::display(row), "can_rename":operator, "status": status, "last_seen_at": row["last_seen_at"],
         "profile": profiles::visible(row, operator), "profile_revision":row["profile_revision"],
         "can_edit_profile":operator,
@@ -223,9 +230,7 @@ pub(super) fn machine(a: &App, row: &V, can_manage_adoption: bool, operator: boo
         "inventory_stale": !connected || !fresh,
         "operations_enabled": adapter.is_some(), "workloads": workloads,
         "discovery_issues": issues
-    });
-    view["alerts"] = V::Array(alerts::current(a, &view));
-    view
+    })
 }
 
 #[cfg(test)]

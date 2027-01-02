@@ -518,6 +518,17 @@ async fn machine_task() {
     lab.cycle("ops", &args).await;
     let machines = request(lab.get("public/machines").header("cookie", &cookie), 200).await;
     let key = &machines[0]["workloads"][0]["instance_id"];
+    let instance = key.as_str().unwrap();
+    let runs = |hub: &str, id: &str| {
+        lab.get(&format!("public/machines/{hub}/task-runs"))
+            .query(&[("instance_id", id)])
+            .header("cookie", &cookie)
+    };
+    assert!(machines[0]["workloads"][0]["next_run_at"].is_null());
+    assert_eq!(request(runs("ops", instance), 200).await, json!([]));
+    request(runs("other", instance), 404).await;
+    request(runs("ops", "unknown"), 404).await;
+    request(runs("ops", ""), 422).await;
     let body = json!({"operation":"run_instance_once","target_instance_id":key,"request_id":Uuid::new_v4().to_string(),
         "target_revision": machines[0]["workloads"][0]["target_revision"]});
     let run = || {
@@ -545,6 +556,17 @@ async fn machine_task() {
     .await;
     assert_eq!(history[0]["status"], "failed");
     assert_eq!(history[0]["exit_code"], 7);
+    let view = || lab.get("public/machines").header("cookie", &cookie);
+    let data = request(view(), 200).await;
+    let latest = &data[0]["workloads"][0]["latest_run"];
+    assert_eq!(latest["trigger"], "manual");
+    assert_eq!(latest["status"], "failed");
+    assert_eq!(latest["exit_code"], 7);
+    assert_eq!(latest["error_code"], "TASK_FAILED");
+    assert!(latest["duration_seconds"].is_number());
+    assert!(latest.get("log_ref").is_none());
+    assert!(has_alert(&data[0], "hub_task_failed", instance));
+    assert_eq!(request(runs("ops", instance), 200).await, json!([latest]));
     assert_eq!(fs::read_to_string(root.join("completed")).unwrap(), "run\n");
 
     // An operator command must not start after the machine has been offline.
@@ -573,6 +595,37 @@ async fn machine_task() {
         .unwrap();
     assert_eq!(status, "expired");
     assert_eq!(fs::read_to_string(root.join("completed")).unwrap(), "run\n");
+    let command = json!({"operation":"start_instance","target_instance_id":key,
+        "request_id":Uuid::new_v4(),"target_revision": machines[0]["workloads"][0]["target_revision"]});
+    request(
+        lab.post("public/machines/ops/commands", command)
+            .header("cookie", &cookie),
+        202,
+    )
+    .await;
+    lab.cycle("ops", &args).await;
+    let active = request(view(), 200).await;
+    let item = &active[0]["workloads"][0];
+    assert_eq!(item["observed_state"], "running");
+    assert!(item["next_run_at"].is_string());
+    assert_eq!(&item["latest_run"], latest);
+
+    // Advance the on-disk schedule anchor, without sleeping or executing on a real host.
+    fs::write(
+        root.join("runtime/hub-client/ops/state.sqlite3.schedules")
+            .join(instance),
+        (Utc::now() - Duration::seconds(70)).to_rfc3339(),
+    )
+    .unwrap();
+    fs::write(&script, "exit 0\n").unwrap();
+    lab.cycle("ops", &args).await;
+    let recovered = request(view(), 200).await;
+    let runs = request(runs("ops", instance), 200).await;
+    assert_eq!(runs.as_array().unwrap().len(), 2);
+    assert_eq!(runs[0]["trigger"], "schedule");
+    assert_eq!(runs[0]["status"], "succeeded");
+    assert_eq!(recovered[0]["workloads"][0]["latest_run"], runs[0]);
+    assert!(!has_alert(&recovered[0], "hub_task_failed", instance));
     lab.cleanup().await
 }
 
@@ -1877,6 +1930,13 @@ async fn cron_observation_survives_missing_schedule_and_never_sends_report_conte
     assert!(!inventory.to_string().contains("maintenance.json"));
     let instance = item["instance_id"].as_str().unwrap();
     assert!(has_alert(&data[0], "scheduled_task_attention", instance));
+    request(
+        lab.get("public/machines/ops/task-runs")
+            .query(&[("instance_id", instance)])
+            .header("cookie", &cookie),
+        404,
+    )
+    .await;
     assert!(!data[0]["alerts"].to_string().contains("private-detail"));
     let history = |hub: &str| {
         lab.get(&format!(
@@ -2023,4 +2083,70 @@ async fn admin_accepts_read_only_service_payloads_and_rejects_untrusted_options(
             "result":result}]})).bearer_auth(&token),200).await;
     }
     lab.cleanup().await
+}
+
+#[tokio::test]
+#[ignore = "isolated PostgreSQL"]
+async fn task_history_is_scoped_bounded_and_independent_of_machine_activity() {
+    let lab = Lab::setup().await;
+    let cookie = lab.login().await;
+    let now = Utc::now();
+    for hub in ["ops", "hidden"] {
+        lab.enroll(hub).await;
+        let inventory = json!({
+            "captured_at":now,
+            "instances":(["daily", "other"]).map(|id| json!({
+                "instance_id":id, "display_name":"Check", "runtime_type":"yeying-operations",
+                "observed_at":now, "observed_state":"running", "workload_type":"task",
+                "schedule":{"kind":"cron","expr":"0 1 * * *","timezone":"Asia/Shanghai"}
+            }))
+        });
+        q("UPDATE machine_hubs SET status='online',inventory_json=$1,inventory_received_at=now(),last_seen_at=now() WHERE id=$2")
+            .bind(inventory).bind(hub).execute(&lab.pg).await.unwrap();
+        for seq in 1..=34 {
+            let instance = if seq == 34 { "other" } else { "daily" };
+            let runtime = if seq == 33 {
+                "openclaw"
+            } else {
+                "yeying-operations"
+            };
+            let code = if hub == "ops" { seq } else { 99 };
+            let payload = json!({"instance_id":instance,"run_id":Uuid::new_v4(),"trigger":"schedule",
+                "runtime_type":runtime,"occurred_at":now,"scheduled_for":now,"state":"failed","exit_code":code,
+                "log_ref":"logs/runs/private"});
+            q("INSERT INTO machine_hub_events(id,hub_id,event_id,sequence,event_type,payload,occurred_at,received_at)
+                VALUES ($1,$2,$3,$4,'scheduled_run',$5,now(),now())")
+                .bind(Uuid::new_v4().to_string()).bind(hub).bind(Uuid::new_v4().to_string())
+                .bind(seq).bind(payload).execute(&lab.pg).await.unwrap();
+        }
+    }
+    let url = "public/machines/ops/task-runs?instance_id=daily";
+    request(lab.get(url), 401).await;
+    request(
+        lab.get("public/machines/hidden/task-runs?instance_id=daily")
+            .header("cookie", &cookie),
+        404,
+    )
+    .await;
+    let events = request(lab.get(url).header("cookie", &cookie), 200).await;
+    assert_eq!(events.as_array().unwrap().len(), 30);
+    assert_eq!(events[0]["exit_code"], 32);
+    assert_eq!(events[29]["exit_code"], 3);
+    assert!(!events.to_string().contains("private"));
+    let list = || lab.get("public/machines").header("cookie", &cookie);
+    let machines = request(list(), 200).await;
+    assert_eq!(machines.as_array().unwrap().len(), 1);
+    let tasks = &machines[0]["workloads"];
+    assert_eq!(tasks[0]["latest_run"], events[0]);
+    assert_eq!(tasks[1]["latest_run"]["exit_code"], 34);
+    assert!(tasks[0]["next_run_at"].is_string());
+    q("UPDATE machine_hubs SET inventory_received_at=now()-interval '5 minutes' WHERE id='ops'")
+        .execute(&lab.pg)
+        .await
+        .unwrap();
+    let stale = request(list(), 200).await;
+    assert!(stale[0]["workloads"][0]["next_run_at"].is_null());
+    assert_eq!(stale[0]["workloads"][0]["latest_run"], events[0]);
+    assert!(!has_alert(&stale[0], "hub_task_failed", "daily"));
+    lab.cleanup().await;
 }

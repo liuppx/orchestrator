@@ -419,6 +419,9 @@
                   "type": "object",
                   "additionalProperties": true,
                   "properties": {
+                    "supports_interval_anchor": {
+                      "type": "boolean"
+                    },
                     "credential_rotation_due": {
                       "type": "boolean",
                       "description": "The current credential can request a staged replacement."
@@ -4599,6 +4602,79 @@
         ]
       }
     },
+    "/api/v1/public/machines/{hub_id}/task-runs": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Last 30 Hub task runs, including manual executions",
+        "operationId": "public_machine_task_runs",
+        "parameters": [
+          {
+            "name": "hub_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hub Id"
+            }
+          },
+          {
+            "name": "instance_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "items": {
+                    "$ref": "#/components/schemas/MachineTaskRun"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Machine unavailable or not authorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          }
+        ]
+      }
+    },
     "/api/v1/public/machines/{hub_id}/cron-reports": {
       "get": {
         "tags": [
@@ -8060,6 +8136,11 @@
       },
       "HubRuntimeInstanceV1": {
         "properties": {
+          "schedule_enabled_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Enable time for an active Hub interval task. Sent only after supports_interval_anchor."
+          },
           "cron_observation": {
             "type": "object",
             "additionalProperties": false,
@@ -9093,6 +9174,7 @@
               "memory_high",
               "disk_high",
               "service_unhealthy",
+              "hub_task_failed",
               "scheduled_task_failed",
               "scheduled_task_attention",
               "service_discovery_issue"
@@ -9152,8 +9234,90 @@
         },
         "title": "MachineAlert"
       },
+      "MachineTaskRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run_id",
+          "trigger",
+          "status",
+          "scheduled_for",
+          "updated_at"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trigger": {
+            "enum": [
+              "manual",
+              "schedule"
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "unknown"
+            ]
+          },
+          "scheduled_for": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
       "MachineWorkload": {
         "properties": {
+          "next_run_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Next nominal schedule slot, if fresh, active and known."
+          },
+          "latest_run": {
+            "$ref": "#/components/schemas/MachineTaskRun"
+          },
           "cron_observation": {
             "type": "object",
             "additionalProperties": false,

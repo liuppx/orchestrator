@@ -28,10 +28,10 @@ export function DiscoveryWarning({ issue, stale }: { issue: DiscoveryIssue; stal
   </div>
 }
 
-const labels = { machines: '机器', alerts: '告警', services: '全部服务', candidate: '待纳管', managed: '已纳管', issues: '发现异常' }
+const labels = { machines: '机器', alerts: '告警', services: '全部服务', tasks: '任务', releases: '发布', candidate: '待纳管', managed: '已纳管', issues: '发现异常' }
 export type DirectoryView = keyof typeof labels
 export type DirectoryTarget = { hub: string; instance?: string; name: string; alertId?: string }
-type ServiceView = Exclude<DirectoryView, 'machines' | 'alerts'>
+type ServiceView = Exclude<DirectoryView, 'machines' | 'alerts' | 'tasks' | 'releases'>
 
 const date = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
@@ -57,6 +57,8 @@ export function ServiceViews({ machines, view, select, stale }: {
   const unknown = stale || machines.some((machine) => !machine.alerts)
   const critical = machines.some((machine) => machine.alerts?.some((alert) => alert.severity === 'critical'))
   const totals = {
+    releases: all.filter((item) => item.deploy_version).length,
+    tasks: machines.reduce((count, m) => count + m.workloads.filter((item) => item.workload_type === 'task').length, 0),
     machines: machines.length, services: all.length, candidate, managed: all.length - candidate,
     issues: machines.reduce((count, m) => count + (m.discovery_issues?.length ?? 0), 0),
     alerts: unknown ? null : machines.reduce((count, m) => count + m.alerts.length, 0),
